@@ -28,6 +28,18 @@ import pytest
 
 
 @pytest.fixture
+def real_workbooks():
+    """需要真实原始模型目录(EXCEL_MODEL_ROOT)的用例;目录缺失时跳过而不是报错。"""
+    from app.config import settings
+    from app.services import excel_model_service as excel
+
+    root = settings.excel_model_dir()
+    if excel._workbook_path("NVDA") is None:
+        pytest.skip(f"需要原始 Excel 模型目录(EXCEL_MODEL_ROOT),当前 {root} 下没有 NVDA 模型")
+    return root
+
+
+@pytest.fixture
 def workbook_models(tmp_path, monkeypatch):
     from openpyxl import Workbook
     from app.config import settings

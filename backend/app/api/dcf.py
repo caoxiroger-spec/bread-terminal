@@ -189,4 +189,4 @@ def model_summary(ticker: str):
 @router.get("/models")
 def linked_models():
     """List all active workbooks discovered under EXCEL_MODEL_ROOT."""
-    return {"data_available": True, "root": settings.excel_model_root, "models": list_models()}
+    return {"data_available": True, "root": str(settings.excel_model_dir()), "models": list_models()}

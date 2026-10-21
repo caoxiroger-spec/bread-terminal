@@ -129,15 +129,15 @@ MRVL 偏差大是因为它的 `利息及其他非经营` 为 −19.26 亿，占�
 - `DCF_估值模型_核心持仓.xlsx` 不再手填：改成由程序生成（见 P1-i），或至少改成跨工作簿公式引用。
 - README 写明以上规则。
 
-**b. 配置与测试（`bread-terminal`）**
+**b. 配置与测试（`bread-terminal`）** — 已完成（提交见 git log）
 
 - `backend/app/config.py:65` `excel_model_root` 默认改为 `./models`（相对 backend 目录），`.env.example` 与 `backend/.env.example` 同步；`docker-compose.yml` 增加卷挂载。
 - `backend/tests/conftest.py` 增加 session 级 fixture：目录不存在时 `pytest.skip("需要 EXCEL_MODEL_ROOT")`，让 `test_workbook_updates.py`、`test_workbook_workspace.py`、`test_excel_model_service.py` 在干净 clone 下跳过而不是 ERROR。
 - 推荐把 `dcf-valuation-models` 作为 git submodule 挂到 `backend/models/`，CI 直接 checkout 后跑全量测试。
 
-**c. 统一计算口径**
+**c. 统一计算口径** — 已按方案 2 完成：引擎增加 `non_operating_expense`（取 `利润表!F10`，按 `G10=F10` 常数延续；`G10` 为常数时取该常数；其它写法拒绝），12 个模型与 LibreOffice 重算误差 ≤ 2.3e-15，回归测试 `backend/tests/test_workbook_engine_alignment.py`。
 
-两个方案二选一，推荐第一个：
+原方案记录如下，方案 1 仍可作为后续选项：
 
 1. 公司子页面改调用 Workbench 引擎。`/company/[ticker]/dcf`、`sensitivity`、`scenario-matrix`、`forecast` 的数据源从 `/dcf/default-assumptions + /dcf/calculate` 改为 `/workbooks/{ticker}/calculate`。敏感性矩阵用 `calculate(ticker, cases)` 对 WACC×g 网格批量求值（已有签名缓存，每格约 1.5 s，5×5 网格需加后台任务或缩减网格）。
 2. 让 `dcf/engine.py` 对齐工作簿：`DCFInputs` 增加 `non_operating_income`（取 `利润表!F10`）和 `tax_on_pbt: bool`；`model_to_request()` 传入；`_build_fcff_series` 改为 `NI = (EBIT − other) × (1 − t)`，`FCF = NI + D&A − CapEx − ΔNWC`。验证目标：NVDA 189.1056、MRVL 79.4984（与表二.2 一致，误差 < 1e-6）。
@@ -200,8 +200,24 @@ soffice --headless --calc --convert-to xlsx --outdir /tmp/out NVDA/DCF_NVDA_估�
 # 读取 /tmp/out/…xlsx 的 估值摘要!B6，与 /api/workbooks/NVDA/calculate 的 cases.base.metrics.intrinsic 比较
 ```
 
-## 六、本次未做
+## 六、已落地的修改（2026-10-21）
+
+| 文件 | 修改 |
+| --- | --- |
+| `backend/app/dcf/engine.py` | `DCFInputs.non_operating_expense`；FCFF 改为 `(EBIT − 非经营项) × (1 − t) + D&A − CapEx − ΔNWC` |
+| `backend/app/services/excel_model_service.py` | 读取 `利润表!F10/G10`，写入 `historical.non_operating_expense_100m` 并带入 `dcf_request.assumptions`；不支持的 G10 写法拒绝 |
+| `backend/app/services/dcf_service.py` | `_build_inputs` 透传该假设（calculate / sensitivity / scenario-matrix 共用） |
+| `backend/app/config.py` | `excel_model_root` 默认改为空；`Settings.excel_model_dir()` 依次解析显式配置 → `backend/models` → 旧版 Windows 目录 |
+| `backend/app/api/system.py`、`api/dcf.py` | 使用解析后的目录并在响应中返回 |
+| `backend/tests/conftest.py`、`test_workbook_updates.py` | `real_workbooks` fixture：模型目录缺失时 skip 而非 ERROR |
+| `backend/tests/test_workbook_engine_alignment.py` | 新增：口径单元测试 + 12 只股票与 LibreOffice 值对齐（无模型目录时跳过） |
+| `.env.example`、`backend/.env.example`、`docker-compose.yml`、`README.md` | 去掉硬编码路径，补充模型目录说明与卷挂载 |
+
+验证：无模型目录 254 passed / 34 skipped / 0 error；有模型目录 285 passed / 3 skipped。前端无改动（请求体直接使用 `dcf_request.assumptions`，自动带上新假设）。
+
+## 七、本次未做
 
 - 没有启动完整前后端做浏览器端到端检查。
 - 没有真实调用行情、新闻、SEC、LLM 接口。
-- 没有修改任何代码或模型文件；本文件是唯一新增内容。
+- 模型仓库（`dcf-valuation-models`）本身未改动：根目录副本归档、核心持仓表、优彩资源目录整理仍待做（P0-a / P1）。
+- 旧 13 表导出页、README 路线图仍待处理（P0-d / P0-e）。

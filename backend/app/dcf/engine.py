@@ -1,7 +1,8 @@
 """标准 FCFF DCF 引擎(纯函数,无副作用,可单元测试)。
 
 公式参照:
-    NOPAT    = EBIT × (1 - TaxRate)
+    PBT      = EBIT - NonOperatingExpense   (利息及其他非经营(净),按基准年常数延续,默认 0)
+    NOPAT    = PBT × (1 - TaxRate)
     FCFF     = NOPAT + D&A - Capex - ΔNWC
     DF(t)    = 1 / (1 + WACC)^t
     PV(FCFF) = FCFF_t × DF(t)
@@ -40,6 +41,9 @@ class DCFInputs:
     capex_pct_revenue_series: Optional[List[float]] = None
     nwc_pct_revenue: Optional[float] = None
     nwc_pct_revenue_series: Optional[List[float]] = None
+    # 利息及其他非经营(净),与原工作簿 利润表!行10 同口径:正数为费用,从 EBIT 扣除后再计税;
+    # 预测期按基准年常数延续(工作簿 G10=F10)。0 即退化为标准 FCFF。
+    non_operating_expense: float = 0.0
 
     # 估值参数
     wacc: float = 0.09
@@ -232,7 +236,7 @@ def _build_fcff_series(inputs: DCFInputs) -> List[float]:
         else:
             nwc = inputs.base_nwc_change
         tax = inputs.tax_rate_series[i] if inputs.tax_rate_series and i < len(inputs.tax_rate_series) and inputs.tax_rate_series[i] is not None else inputs.tax_rate
-        series.append(compute_fcff(ebit, tax, da, capex, nwc))
+        series.append(compute_fcff(ebit - inputs.non_operating_expense, tax, da, capex, nwc))
     return series
 
 

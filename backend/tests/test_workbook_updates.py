@@ -7,7 +7,7 @@ from app.services import workbook_workspace as workspace, filing_sync, managemen
 
 
 @pytest.fixture
-def original(tmp_path, monkeypatch):
+def original(tmp_path, monkeypatch, real_workbooks):
     engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
     monkeypatch.setattr(workspace, "engine", engine)
     monkeypatch.setattr(workspace, "MODEL_STORAGE", tmp_path / "models")

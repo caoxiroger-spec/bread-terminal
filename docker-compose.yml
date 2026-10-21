@@ -53,6 +53,7 @@ services:
         condition: service_healthy
     volumes:
       - ./exports:/app/exports
+      - ./backend/models:/app/models:ro
     command: >
       sh -c "alembic upgrade head &&
              python -m app.tasks.seed &&

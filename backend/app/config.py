@@ -14,6 +14,9 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _ENV_FILES = (str(_PROJECT_ROOT / ".env"), ".env")
 
 
+_LEGACY_EXCEL_MODEL_ROOT = r"D:\workbudy\2026-08-10-16-39-04"
+
+
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=_ENV_FILES,
@@ -62,7 +65,8 @@ class Settings(BaseSettings):
 
     # User-maintained Excel DCF models (the valuation source of truth)
     excel_model_enabled: bool = True
-    excel_model_root: str = r"D:\workbudy\2026-08-10-16-39-04"
+    # 原始 Excel 模型目录。留空时依次尝试 backend/models 与旧版 Windows 默认目录。
+    excel_model_root: str = ""
 
     # X / social discussion
     x_enabled: bool = False
@@ -104,6 +108,18 @@ class Settings(BaseSettings):
 
     # 演示数据
     seed_demo_data: bool = True
+
+
+    def excel_model_dir(self) -> Path:
+        """解析原始模型目录:显式配置 > backend/models > 旧版 Windows 默认目录。
+
+        显式配置即使不存在也原样返回,让 /api/system/providers 能如实报告目录缺失。
+        """
+        if self.excel_model_root.strip():
+            return Path(self.excel_model_root).expanduser()
+        bundled = Path(__file__).resolve().parents[1] / "models"
+        legacy = Path(_LEGACY_EXCEL_MODEL_ROOT)
+        return bundled if bundled.is_dir() or not legacy.is_dir() else legacy
 
 
 @lru_cache

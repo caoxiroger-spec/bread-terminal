@@ -53,7 +53,7 @@ def _canonical_ticker(ticker: str) -> str:
 def _workbook_path(ticker: str) -> Optional[Path]:
     if not settings.excel_model_enabled:
         return None
-    root = Path(settings.excel_model_root).expanduser()
+    root = settings.excel_model_dir()
     folder = _ticker_folder(ticker)
     directory = root / folder
     if not directory.is_dir():
@@ -87,6 +87,25 @@ def _cell(ws: Any, address: str, numeric: bool = True) -> Any:
     return _number(value) if numeric else value
 
 
+def _forecast_non_operating(income: Any, formula_income: Any) -> float:
+    """利息及其他非经营(净)在预测期的取值,与工作簿 利润表!G10 同口径。
+
+    模板写法是 G10=F10(基准年常数延续)或 G10=0(如 PDD 不延续);
+    其它写法无法用引擎复现,直接拒绝而不是算出一个看似合理的值。
+    """
+    forecast = _cell(formula_income, "G10", numeric=False)
+    if forecast is None:
+        return 0.0
+    if isinstance(forecast, str) and forecast.startswith("="):
+        if forecast.replace("$", "").replace(" ", "").upper() != "=F10":
+            raise ValueError("Unsupported non-operating forecast formula in 利润表!G10")
+        return _cell(income, "F10") or 0.0
+    value = _number(forecast)
+    if value is None:
+        raise ValueError("利润表!G10 must be a number or =F10")
+    return value
+
+
 def _wacc(values: Dict[str, Optional[float]]) -> Optional[float]:
     rf = values.get("risk_free_rate")
     erp = values.get("erp")
@@ -110,7 +129,9 @@ def model_to_request(model: Dict[str, Any]) -> Dict[str, Any]:
     holding = model["model_type"] == "HOLDING"
     rev = _number(model["historical"].get("base_revenue_100m"))
     rev = rev * 1e8 if rev is not None else 0.0
+    non_operating = _number(model["historical"].get("non_operating_expense_100m")) or 0.0
     asm = {
+        "non_operating_expense": non_operating * 1e8 if not holding else None,
         "wacc": a.get("wacc"), "terminal_growth": a.get("terminal_growth"),
         "diluted_shares": float(a["shares_100m"]) * 1e8,
         "tax_rate": a.get("tax_rate"), "ebit_margin": a.get("ebit_margin"),
@@ -190,6 +211,7 @@ def _parse_workbooks(ticker: str, path: Path, data_wb: Any, formula_wb: Any) -> 
     assumption = _sheet(data_wb, 1)
     income = _sheet(data_wb, 2)
     formula_assumption = _sheet(formula_wb, 1)
+    formula_income = _sheet(formula_wb, 2)
 
     raw_type = _text(_cell(assumption, "B40", numeric=False)) or "OPERATING"
     model_type = raw_type.upper()
@@ -279,6 +301,7 @@ def _parse_workbooks(ticker: str, path: Path, data_wb: Any, formula_wb: Any) -> 
         "historical": {
             "base_year": _text(_cell(income, "F3", numeric=False)),
             "base_revenue_100m": _cell(income, "F4"),
+            "non_operating_expense_100m": _forecast_non_operating(income, formula_income),
         },
         "audit": {
             "warnings": warnings,
@@ -322,7 +345,7 @@ def load_model(ticker: str) -> Optional[Dict[str, Any]]:
 
 
 def list_models() -> list[Dict[str, Any]]:
-    root = Path(settings.excel_model_root).expanduser()
+    root = settings.excel_model_dir()
     if not root.is_dir() or not settings.excel_model_enabled:
         return []
     output = []

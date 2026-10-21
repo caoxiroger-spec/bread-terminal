@@ -91,6 +91,7 @@ def _build_inputs(req: DCFCalculateRequest, asm: Dict[str, float]) -> DCFInputs:
         capex_pct_revenue_series=series("capex_pct_revenue"),
         nwc_pct_revenue=asm.get("nwc_pct_revenue"),
         nwc_pct_revenue_series=series("nwc_pct_revenue"),
+        non_operating_expense=asm.get("non_operating_expense", 0.0),
         wacc=_wacc_detail(asm)["wacc"],
         terminal_growth=asm.get("terminal_growth", 0.03),
         forecast_years=years,

@@ -12,7 +12,7 @@
 
 - **公司搜索**:支持美股 / 港股 / A股,ticker 标准化(`NVDA` / `0700.HK` / `600519.SH`)
 - **财务数据**:5-10 年 Income / Balance / Cash Flow,自动计算 FCF
-- **DCF 引擎**:标准 FCFF DCF,后端独立计算
+- **DCF 引擎**:FCFF DCF,与原始工作簿同口径(利息及其他非经营项按基准年延续、按税前利润计税),后端独立计算
 - **三情景**:Bear / Base / Bull 独立计算 + 概率加权
 - **WACC**:Auto / Manual,Calculated / Override(所有 Override 明确标记)
 - **敏感性分析**:WACC × Terminal Growth 二维热力图(颜色可配置)
@@ -86,7 +86,11 @@ X_API_KEY= X_BEARER_TOKEN= # X 官方 API
 LLM_PROVIDER=              # openai | claude | gemini | qwen | deepseek | mock
 OPENAI_API_KEY=            # 对应 LLM
 MARKET_DATA_API_KEY=       # 可选
+EXCEL_MODEL_ROOT=          # 原始 Excel 模型目录;留空则用 backend/models
 ```
+
+原始模型仓库:<https://github.com/caoxiroger-spec/dcf-valuation-models>,把 `2026-08-10-16-39-04/` 复制(或软链)到 `backend/models/`,
+或在 `.env` 中指定 `EXCEL_MODEL_ROOT`。目录结构为 `<TICKER>/DCF_<TICKER>_估值模型.xlsx`。
 
 未配置的数据源统一显示「数据不可用」,**绝不编造数据**。
 
