@@ -42,6 +42,22 @@ def _now():
     return datetime.now(timezone.utc).isoformat()
 
 
+_ROLE_NAMES = {"summary": (("估值摘要", "summary"), 0), "assumptions": (("估值假设",), 1), "income": (("利润表", "income"), 2)}
+
+
+def _sheet_roles(sheetnames):
+    """摘要 / 假设 / 利润表按表名定位;A 股模板多了"业绩预测"表,固定索引会错位。"""
+    roles = {}
+    for key, (names, index) in _ROLE_NAMES.items():
+        match = next((title for title in sheetnames if any(name.lower() in title.lower() for name in names)), None)
+        roles[key] = match if match is not None else (sheetnames[index] if index < len(sheetnames) else None)
+    return roles
+
+
+def role(source, key):
+    return source.get("roles", _sheet_roles([sheet["name"] for sheet in source["sheets"]]))[key]
+
+
 def canonical(ticker):
     ticker = excel_model_service._canonical_ticker(ticker)
     if not re.fullmatch(r"[A-Z0-9][A-Z0-9.\-]{0,15}", ticker):
@@ -87,6 +103,7 @@ def template(ticker):
         content = path.read_bytes()
         wb = load_workbook(io.BytesIO(content), data_only=False)
         cells, sheets = {}, []
+        roles = _sheet_roles(wb.sheetnames)
         for sheet in wb:
             if sheet.max_row > 2000 or sheet.max_column > 100:
                 wb.close()
@@ -106,11 +123,11 @@ def template(ticker):
                                   "formula": raw if cell.data_type == "f" else None,
                                   "format": cell.number_format,
                                   "label": str(sheet.cell(cell.row, 1).value or cell.coordinate),
-                                  "reason": str(sheet.cell(cell.row, 3).value or "") if sheet == wb.worksheets[1] and cell.column == 2 else (cell.comment.text if cell.comment else ""),
-                                  "evidence": str(sheet.cell(cell.row, 4).value or "") if sheet == wb.worksheets[1] and cell.column == 2 else "",
+                                  "reason": str(sheet.cell(cell.row, 3).value or "") if sheet.title == roles["assumptions"] and cell.column == 2 else (cell.comment.text if cell.comment else ""),
+                                  "evidence": str(sheet.cell(cell.row, 4).value or "") if sheet.title == roles["assumptions"] and cell.column == 2 else "",
                                   "editable": cell.data_type == "f" or (isinstance(raw, (int, float)) and not isinstance(raw, bool)) or key in (registered_model or {}).get("required_cells", [])}
         wb.close()
-        result = {"stamp": stamp, "path": path, "bytes": content,
+        result = {"stamp": stamp, "path": path, "bytes": content, "roles": roles,
                   "fingerprint": hashlib.sha256(content).hexdigest(), "cells": cells, "sheets": sheets,
                   "formula_engine": None, "calculations": {}, "lock": threading.RLock(), "registration": registered_model}
         _templates[ticker] = result
@@ -238,7 +255,7 @@ def calculate(ticker, cases=None):
                 key = cell_keys.get(f"{sheet}!{address}".casefold())
                 if key:
                     values[key] = _scalar(item)
-            summary = source["sheets"][0]["name"]
+            summary = role(source, "summary")
             metrics = {}
             for name, address in {"intrinsic": "B6", "model_price": "B5", "upside": "B7", "enterprise_value": "B8", "equity_value": "B9", "wacc": "B13", "terminal_growth": "B14"}.items():
                 value = values.get(f"{summary}!{address}")
@@ -317,7 +334,7 @@ def export_original(ticker, case, revision, allow_incomplete=False):
                         cell.set("t", "n" if isinstance(value, (int, float)) else "str")
                         ET.SubElement(cell, q("v")).text = str(value) if value is not None else ""
                 # Original assumption rationale occupies column C beside input B.
-                if sheet == source["sheets"][1]["name"]:
+                if sheet == role(source, "assumptions"):
                     for key, edit in edits.items():
                         meta = source["cells"][key]
                         if meta["sheet"] != sheet or meta["column"] != 2 or "reason" not in edit:
@@ -371,7 +388,7 @@ def create_from_template(ticker, template_ticker, company_name):
         for sheet in workbook.find(q("sheets")):
             path = rels[sheet.attrib["{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"]]
             sheets[path if path.startswith("xl/") else "xl/" + path] = sheet.attrib["name"]
-        old_name = str(source["cells"].get(f"{source['sheets'][1]['name']}!B2", {}).get("raw", template_ticker))
+        old_name = str(source["cells"].get(f"{role(source, 'assumptions')}!B2", {}).get("raw", template_ticker))
         for info in original.infolist():
             content = original.read(info.filename)
             if info.filename in sheets:
@@ -385,7 +402,7 @@ def create_from_template(ticker, template_ticker, company_name):
                     if key in required:
                         for child in list(cell): cell.remove(child)
                         cell.set("t", "inlineStr"); ET.SubElement(ET.SubElement(cell, q("is")), q("t")).text = ""
-                    elif sheet == source["sheets"][1]["name"] and address.startswith(("C", "D")):
+                    elif sheet == role(source, "assumptions") and address.startswith(("C", "D")):
                         for child in list(cell): cell.remove(child)
                         cell.set("t", "inlineStr"); ET.SubElement(ET.SubElement(cell, q("is")), q("t")).text = "新公司假设，待核验"
                     else:

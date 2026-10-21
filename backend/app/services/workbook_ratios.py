@@ -1,5 +1,7 @@
 """Ratios from recalculated original statements, preserving missing values."""
 def calculate_ratios(source, values):
+    from app.services.workbook_workspace import role  # 延迟导入,避免与 workspace 循环引用
+
     statements = {sheet["name"] for sheet in source["sheets"] if sheet["name"] in ("利润表", "资产负债表", "现金流量表")}
     labels = {}
     for cell in source["cells"].values():
@@ -19,7 +21,7 @@ def calculate_ratios(source, values):
     def average(label, col):
         value = add(number(label, col - 1), number(label, col)) if col > 2 else None
         return value / 2 if value is not None else None
-    periods = [cell for cell in source["cells"].values() if cell["sheet"] == source["sheets"][2]["name"] and cell["row"] == 3 and cell["column"] >= 2]
+    periods = [cell for cell in source["cells"].values() if cell["sheet"] == role(source, "income") and cell["row"] == 3 and cell["column"] >= 2]
     output = []
     for period in periods:
         col = period["column"]
@@ -32,7 +34,7 @@ def calculate_ratios(source, values):
         ebitda = add(ebit, number("折旧与摊销", col))
         net_debt = debt - cash if debt is not None and cash is not None else None
         cost = number("营业成本", col)
-        tax_cell = next((cell for cell in source["cells"].values() if cell["sheet"] == source["sheets"][1]["name"] and cell["column"] == 2 and cell["label"] == "有效税率"), None)
+        tax_cell = next((cell for cell in source["cells"].values() if cell["sheet"] == role(source, "assumptions") and cell["column"] == 2 and cell["label"] == "有效税率"), None)
         tax = values.get(tax_cell["key"]) if tax_cell else None
         nopat = ebit * (1 - tax) if ebit is not None and isinstance(tax, (int, float)) and 0 <= tax <= 1 else None
         invested = add(equity, debt, -cash if cash is not None else None)

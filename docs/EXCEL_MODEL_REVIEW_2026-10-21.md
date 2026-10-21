@@ -144,17 +144,17 @@ MRVL 偏差大是因为它的 `利息及其他非经营` 为 −19.26 亿，占�
 
 不论哪种，页面上凡是非 Workbench 来源的估值都要标注计算引擎。
 
-**d. 旧 13 表导出下线或改写**
+**d. 旧 13 表导出下线或改写** — 已完成（保留快照路径，页面增加指向原工作簿公式导出的入口；README 改为两条路径对照）
 
 推荐：`/company/[ticker]/export` 页面改为跳转首页 Workbench 并打开导出；`/api/export/excel` 保留但响应里标明 `"engine": "snapshot"`。若要保留 13 表，`excel/builder.py` 的 `write_cell(..., "formula")` 必须真的写 `=` 公式，并新增测试断言公式单元格数量 > 0。
 
-**e. README 修正**
+**e. README 修正** — 已完成
 
 功能表、"公式优先"描述、LLM provider 列表（只剩 mock/openai/zhipu）、路线图 P5/P6 状态、测试数字（后端 250+22、前端 107）。
 
 ### P1 — 补齐缺失功能
 
-**f. A 股模板支持**
+**f. A 股模板支持** — 已完成（见第六节）
 
 - `excel_model_service._parse_workbooks()` 改为按 A 列标签定位（"WACC"、"永续增长率"、"当前股价"、"总股本"/"流通股本"、"净债务"、"有效税率"），不再硬编码 B37/B38/B39/B40；单位从标题解析（亿 / 万 / 百万），统一换算为原始币种金额。
 - 取表改为按名：`wb["估值假设"]`、`wb["利润表"]`、`wb["估值摘要"]`。`workbook_workspace.template()` 第 100 行和 `export_original()` 第 325 行的 `sheets[1]` 改为按名定位 `估值假设`。
@@ -215,9 +215,23 @@ soffice --headless --calc --convert-to xlsx --outdir /tmp/out NVDA/DCF_NVDA_估�
 
 验证：无模型目录 254 passed / 34 skipped / 0 error；有模型目录 285 passed / 3 skipped。前端无改动（请求体直接使用 `dcf_request.assumptions`，自动带上新假设）。
 
+### 第二批（A 股模板、导出入口、README）
+
+| 文件 | 修改 |
+| --- | --- |
+| `backend/app/services/excel_model_service.py` | `_canonical_ticker` 支持 `002998_SZ → 002998.SZ`（SZ/SH/HK/BJ）；跳过 `备份/backup/旧版/_pre_` 文件；`_named_sheet` 按表名取 摘要/假设/利润表/DCF计算，索引仅作兜底；`估值假设` 参数按 A 列标签定位（FY+n 收入增长率、毛利率、销售费用率+管理费用率、有效税率、WACC、永续增长率、当前股价、总股本/流通股本、净债务……），固定地址兜底；单位从"(万股)/(亿股)/单位：万元"识别为 `unit_scale`（万=1e4、亿=1e8）；非模板 WACC 公式、逐年绝对 D&A/CapEx、非模板 `利润表!G10` 记录警告并让估值阶段拒绝，而不是整个模型消失；`list_models()` 列出所有可识别工作簿并带 `engine_available` / `error` / `warnings` |
+| `backend/app/services/workbook_workspace.py`、`workbook_ratios.py` | `_sheet_roles()` 按表名定位摘要/假设/利润表，`role(source, …)` 取代 `sheets[1]`/`sheets[2]`/`worksheets[1]`（优彩 8.21 版多了"业绩预测"表） |
+| `backend/tests/test_ashare_workbook.py` | 新增：ticker 规范化；真实优彩工作簿（存在时）列入股票池、引擎如实不可用、Workbench 计算 12.0192043261606 与 LibreOffice 一致、原格式导出；合成的"插表+行下移"布局按标签解析 |
+| `frontend/src/app/company/[ticker]/export/page.tsx` | 快照导出页加"模型工作台的原工作簿导出"链接 |
+| `README.md` | 功能表、两条导出路径对照、LLM provider 列表、路线图、测试说明 |
+
+验证：有模型目录 295 passed / 3 skipped；无模型目录 262 passed / 36 skipped；前端 107 passed、`tsc` 通过。
+
+优彩资源接入方式：把 `2026-08-21-10-14-36/优彩资源DCF/DCF_优彩资源_估值模型2026.8.21.xlsx` 放到 `<EXCEL_MODEL_ROOT>/002998_SZ/DCF_002998_SZ_估值模型.xlsx`。公司子页面的 `/dcf/*` 估值对它显示"不可用"并给出原因（市值加权 WACC、逐年绝对 D&A/CapEx、资产负债表驱动的营运资本都不是引擎口径），首页 Workbench 正常计算与导出。
+
 ## 七、本次未做
 
 - 没有启动完整前后端做浏览器端到端检查。
 - 没有真实调用行情、新闻、SEC、LLM 接口。
 - 模型仓库（`dcf-valuation-models`）本身未改动：根目录副本归档、核心持仓表、优彩资源目录整理仍待做（P0-a / P1）。
-- 旧 13 表导出页、README 路线图仍待处理（P0-d / P0-e）。
+- P1-g（LibreOffice 回填缓存脚本）、P1-h（核心持仓自动生成）、P1-i（控股模型警告外显）、P2 未做。

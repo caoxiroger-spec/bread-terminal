@@ -126,6 +126,10 @@ export default function ExportPage() {
       </div>
 
       <p className="text-sm text-amber-300">导出文件保存当前假设与计算结果，不含输入修改后的公式联动；原始 Excel 模型保持不变。</p>
+      <p className="text-sm text-terminal-muted">
+        需要保留原模型公式、可在 Excel 内继续联动修改的文件，请使用{" "}
+        <Link href={`/?ticker=${encodeURIComponent(ticker)}&view=assumptions`} className="text-blue-400 underline">模型工作台的原工作簿导出</Link>。
+      </p>
 
       {/* 导出配置 */}
       <section className="panel p-5">

@@ -20,7 +20,8 @@
 - **Valuation Cross Check**:DCF / Forward P/E / EV/EBITDA / P/S / FCF Yield 交叉验证
 - **X 讨论跟踪**:官方 API、17 类分类、来源可信度评分、DCF Impact 分析(需 Apply)
 - **AI 投资研究**:结合财务 / DCF / 市场 / X 回答投资问题
-- **Excel 导出**:13 个专业 Sheet、公式优先(可继续人工修改)、公式审计
+- **原模型工作台**:直接读取用户的 DCF 工作簿(美股模板、控股模板、A 股模板),用原工作簿公式计算三情景,导出保留公式的原格式文件
+- **Excel 快照导出**:13 个 Sheet 的计算快照(静态数值,不含公式联动)与公式审计
 - **Watchlist / Alerts**:自选股与估值/事件告警
 
 ---
@@ -83,7 +84,7 @@ make frontend   # 启动前端
 DATABASE_URL=              # PostgreSQL
 REDIS_URL=                 # Redis
 X_API_KEY= X_BEARER_TOKEN= # X 官方 API
-LLM_PROVIDER=              # openai | claude | gemini | qwen | deepseek | mock
+LLM_PROVIDER=              # zhipu | openai | mock(其余名称会降级为 mock 并在 /api/ai/status 标明)
 OPENAI_API_KEY=            # 对应 LLM
 MARKET_DATA_API_KEY=       # 可选
 EXCEL_MODEL_ROOT=          # 原始 Excel 模型目录;留空则用 backend/models
@@ -130,18 +131,26 @@ EXCEL_MODEL_ROOT=          # 原始 Excel 模型目录;留空则用 backend/mode
 pytest                                  # Linux/macOS
 ```
 
-覆盖:DCF 计算测试(含固定测试案例)、WACC 测试、敏感性测试、情景测试、API 测试、Provider 测试。
+覆盖:DCF 计算测试(含固定测试案例)、WACC 测试、敏感性测试、情景测试、API 测试、Provider 测试、
+原工作簿引擎对齐测试(需 `EXCEL_MODEL_ROOT` 指向模型目录,否则自动跳过)。
 
 ---
 
-## 五·一、Excel 导出(P4)
+## 五·一、Excel 导出
 
-进入某只股票的 **Excel Export** 页,选择情景与单位后点击生成。后端异步创建任务,
+两条路径,用途不同:
+
+| 路径 | 入口 | 内容 |
+|---|---|---|
+| `GET /api/workbooks/{ticker}/export` | 首页模型工作台「导出」 | 用户原始工作簿 + 已保存的情景修改 + 重算结果;公式、样式、批注全部保留,Excel 打开即重算 |
+| `POST /api/export/excel` | 公司页 **Excel Export** | 程序生成的 13 表计算快照,全部为静态数值 |
+
+快照导出:选择情景与单位后点击生成。后端异步创建任务,
 前端轮询 `GET /api/export/{file_id}` 获取进度与审计结果,完成后可下载 `.xlsx`。
 
 - **13 个 Sheet**:Cover、Summary、Assumptions、Historical Financials、Forecast、
   DCF、WACC、Sensitivity、Scenarios、Valuation、Market Data、X Insights、Sources
-- **公式优先**:Revenue / EBIT / FCFF / PV(FCF) / 终值均来自模型计算,Excel 内可继续人工修改
+- **静态快照**:Revenue / EBIT / FCFF / PV(FCF) / 终值均为模型计算结果,文件内没有公式;需要联动请用原工作簿导出
 - **格式规范**:蓝 = 硬编码输入,黑 = 公式,绿 = 外部数据,灰 = 历史数据
 - **公式审计**:Formula Check、Balance Check、DCF Check、Sensitivity Check,
   结果在页面与 Excel 中呈现(pass / warn / fail)
@@ -159,9 +168,10 @@ pytest                                  # Linux/macOS
 | P1 | 公司搜索、市场数据、财报、DCF 引擎、Dashboard | ✅ |
 | P2 | 三情景、WACC Auto/Manual、Sensitivity 热力图、Cross Check、Scenario Matrix | ✅ |
 | P3 | X 监控、AI 分类/摘要/DCF Impact | ✅ |
-| P4 | Excel 导出(公式、审计) | ✅ |
-| P5 | Watchlist、Alerts、AI Research | 待开始 |
-| P6 | 全套测试、README、一键启动 | 待开始 |
+| P4 | Excel 快照导出、审计 | ✅ |
+| P5 | Watchlist、Alerts(页面内)、AI Research(需配置 LLM) | 部分完成:无后台预警与通知 |
+| P6 | 原模型工作台、桌面启动器、测试 | ✅(Windows 启动器依赖本机 Python/Node) |
+| P7 | A 股模板、后台预警、全局偏好、鉴权 | 进行中,见 `docs/EXCEL_MODEL_REVIEW_2026-10-21.md` |
 
 ---
 
