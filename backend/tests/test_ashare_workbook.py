@@ -12,7 +12,7 @@ from app.config import settings
 from app.services import excel_model_service as excel
 from app.services import workbook_workspace as workspace
 
-ASHARE_NAME = "DCF_优彩资源_估值模型2026.8.21.xlsx"
+ASHARE_NAMES = ("DCF_002998_SZ_估值模型.xlsx", "DCF_优彩资源_估值模型2026.8.21.xlsx")  # 整理后 / 整理前的文件名
 LIBREOFFICE_INTRINSIC = 12.0192043261606  # 估值摘要!B6,LibreOffice 重算(2026-10-21)
 
 
@@ -28,9 +28,10 @@ def test_canonical_ticker_restores_exchange_suffix(raw, expected):
 @pytest.fixture
 def ashare_root(tmp_path, monkeypatch):
     base = settings.excel_model_dir()
-    found = next((p for root in (base, base.parent) if root.is_dir() for p in root.rglob(ASHARE_NAME)), None)
+    found = next((p for root in (base, base.parent) if root.is_dir() for name in ASHARE_NAMES for p in root.rglob(name)
+                  if "_archive" not in p.parts), None)
     if found is None:
-        pytest.skip(f"需要 {ASHARE_NAME}(dcf-valuation-models 仓库)")
+        pytest.skip(f"需要 {ASHARE_NAMES[0]}(dcf-valuation-models 仓库)")
     folder = tmp_path / "002998_SZ"
     folder.mkdir()
     shutil.copy(found, folder / "DCF_002998_SZ_估值模型.xlsx")

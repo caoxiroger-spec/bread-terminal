@@ -122,7 +122,7 @@ MRVL 偏差大是因为它的 `利息及其他非经营` 为 −19.26 亿，占�
 
 ### P0 — 让现有功能对这批模型完全可靠
 
-**a. 模型目录治理（在 `dcf-valuation-models` 仓库）**
+**a. 模型目录治理（在 `dcf-valuation-models` 仓库）** — 已完成（分支 `claude/model-repo-cleanup`）：根目录副本、手工汇总表、`_backup_*`、AAPL 单位试算版、优彩历史版本全部进 `_archive/`；优彩现行版归位为 `002998_SZ/DCF_002998_SZ_估值模型.xlsx`；核心持仓表改为 `/api/workbooks/portfolio/export` 生成的 13 行；README 写明规则。整理后 `list_models()` 识别 13 个模型，全量测试 301 passed
 
 - 确立 `<TICKER>/DCF_<TICKER>_估值模型.xlsx` 为唯一有效版本。根目录 13 个副本、`DCF_BRK.B_估值模型.xlsx` 移入 `_archive/2026-08-初版/`。
 - `优彩资源` 三个目录合并为 `002998.SZ/DCF_002998.SZ_估值模型.xlsx`，最新版取 `2026-08-21-10-14-36/优彩资源DCF/DCF_优彩资源_估值模型2026.8.21.xlsx`，其余移入 `_archive/`。
