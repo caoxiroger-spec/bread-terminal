@@ -1,0 +1,89 @@
+[
+  {
+    "url": "http://localhost:3001/",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/markets",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/news",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/screener",
+    "errors": [
+      {
+        "method": "websocket",
+        "error": "no close frame received or sent"
+      }
+    ]
+  },
+  {
+    "url": "http://localhost:3001/alerts",
+    "errors": [
+      {
+        "method": "websocket",
+        "error": "no close frame received or sent"
+      }
+    ]
+  },
+  {
+    "url": "http://localhost:3001/watchlist",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/settings",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/forecast",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/company/NVDA",
+    "errors": [
+      {
+        "method": "websocket",
+        "error": "no close frame received or sent"
+      }
+    ]
+  },
+  {
+    "url": "http://localhost:3001/company/NVDA/financials",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/company/NVDA/dcf",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/company/NVDA/sensitivity",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/company/NVDA/scenario-matrix",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/company/NVDA/cross-check",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/company/NVDA/x",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/company/NVDA/guidance",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/company/NVDA/ai",
+    "errors": []
+  },
+  {
+    "url": "http://localhost:3001/company/NVDA/export",
+    "errors": []
+  }
+]

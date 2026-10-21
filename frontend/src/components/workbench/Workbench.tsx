@@ -1,0 +1,206 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Save, Download, RotateCcw, RefreshCw, Bell, FileSpreadsheet, Plus, X, MessageSquareText } from "lucide-react";
+import { ResponsiveContainer, BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip, Cell as ChartCell, ReferenceLine } from "recharts";
+import StockNewsPage from "@/components/news/StockNewsPage";
+import { setDefaultTicker } from "@/utils/ticker";
+import { CASES, Cases, CaseName, Cell, Workbook, Calculation, Edit, formatted, request } from "./types";
+import styles from "./workbench.module.css";
+import { mergeCases, sliderBounds } from "./modelEditing";
+import { PoolPanel, RatiosPanel, ComparablesPanel, FilingsPanel, ManagementPanel, OpinionsPanel } from "./Panels";
+
+const labels = { bear: "Bear", base: "Base", bull: "Bull" };
+const colors = { bear: "#f87171", base: "#60a5fa", bull: "#4ade80" };
+function NumberInput({ value, percent, name, onChange }: { value: number | null; percent: boolean; name: string; onChange: (value: number) => void }) {
+  const display = (v: number | null) => v == null ? "" : String(Number((v * (percent ? 100 : 1)).toPrecision(12)));
+  const [text, setText] = useState(display(value));
+  useEffect(() => { setText(display(value)); }, [value, percent]);
+  return <input aria-label={name} inputMode="decimal" value={text} onChange={(event) => {
+    const next = event.target.value; setText(next);
+    if (/^-?(?:\d+\.?\d*|\.\d+)$/.test(next) && !next.endsWith(".") && Number.isFinite(Number(next))) onChange(Number(next) / (percent ? 100 : 1));
+  }} onBlur={() => setText(display(value))} />;
+}
+
+export default function Workbench() {
+  const params = useSearchParams(), router = useRouter();
+  const ticker = (params.get("ticker") || "NVDA").toUpperCase(), view = params.get("view") || "pool";
+  const [pool, setPool] = useState<{ ticker: string; currency: string; template_ticker?: string }[]>([]);
+  const [document, setDocument] = useState<Workbook | null>(null);
+  const [cases, setCases] = useState<Cases>({ bear: {}, base: {}, bull: {} });
+  const [calculation, setCalculation] = useState<Calculation | null>(null);
+  const [active, setActive] = useState<CaseName>("base"), [sheet, setSheet] = useState("");
+  const [error, setError] = useState(""), [calculating, setCalculating] = useState(false), [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false), [message, setMessage] = useState(""), [reload, setReload] = useState(0);
+  const [quote, setQuote] = useState<{ price?: number; currency?: string; is_demo?: boolean; valuation_price?: number; market_time?: string } | null>(null);
+  const [quoteError, setQuoteError] = useState(""), [quoteAt, setQuoteAt] = useState("");
+  const [revisions, setRevisions] = useState<{ revision: number; updated_at: string; message: string; cases: Cases }[]>([]);
+  const [adding, setAdding] = useState(false), [newTicker, setNewTicker] = useState(""), [newName, setNewName] = useState(""), [newTemplate, setNewTemplate] = useState("NVDA");
+  const [reasonCell, setReasonCell] = useState<Cell | null>(null);
+  const [remoteChanged, setRemoteChanged] = useState(false);
+  const [mergeConflicts, setMergeConflicts] = useState<{scenario: CaseName; key: string; mine?: Edit; theirs?: Edit}[]>([]);
+  const generation = useRef(0), calculationId = useRef(0), latestCases = useRef(cases);
+  latestCases.current = cases;
+  const currency = pool.find((item) => item.ticker === ticker)?.currency || "USD";
+  useEffect(() => { request<typeof pool>("").then(setPool).catch((e) => setError(e.message)); }, []);
+  useEffect(() => {
+    const id = ++generation.current; ++calculationId.current;
+    setDocument(null); setCalculation(null); setError(""); setDirty(false); setMessage(""); setReasonCell(null); setDefaultTicker(ticker);
+    setRemoteChanged(false); setMergeConflicts([]); setSaving(false);
+    request<Workbook>(`/${ticker}`).then((data) => {
+      if (id === generation.current) { setDocument(data); setCases(data.cases); setSheet(data.sheets[1]?.name || data.sheets[0].name); }
+    }).catch((e) => { if (id === generation.current) setError(e.message); });
+    return () => { ++generation.current; ++calculationId.current; };
+  }, [ticker, reload]);
+  useEffect(() => {
+    if (!document || document.ticker !== ticker) return;
+    const id = ++calculationId.current; setCalculating(true);
+    const timer = setTimeout(() => {
+      request<Calculation>(`/${ticker}/calculate`, { cases }).then((data) => {
+        if (id === calculationId.current) { setCalculation(data); setError(""); }
+      }).catch((e) => { if (id === calculationId.current) {setError(e.message); setCalculation(null);} })
+        .finally(() => { if (id === calculationId.current) setCalculating(false); });
+    }, 300);
+    return () => { clearTimeout(timer); ++calculationId.current; };
+  }, [cases, document?.ticker, ticker]);
+  useEffect(() => {
+    let cancelled = false; let timer: ReturnType<typeof setTimeout>;
+    setQuote(null); setQuoteError("");
+    const load = async () => {
+      try {
+        const response = await fetch(`/api/workbooks/${ticker}/quote?currency=${currency}`, { signal: AbortSignal.timeout(15000) });
+        if (!response.ok) throw new Error(`行情请求失败 (${response.status})`);
+        const data = await response.json();
+        if (!data.data_available || data.is_demo) throw new Error("真实行情不可用");
+        if (!cancelled) { setQuote(data); setQuoteAt(new Date().toLocaleTimeString()); setQuoteError(data.quote_error || ""); }
+      } catch (e) { if (!cancelled) setQuoteError(e instanceof Error ? e.message : "行情不可用"); }
+      finally { if (!cancelled) timer = setTimeout(load, 15000); }
+    }; load();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [ticker, currency]);
+  useEffect(() => {
+    if (!dirty) return;
+    const prevent = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
+    const navigation = (event: MouseEvent) => {
+      const anchor = (event.target as Element)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor || anchor.target === "_blank" || anchor.hasAttribute("download") || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      const target = new URL(anchor.href, window.location.href);
+      const stays = target.origin === window.location.origin && target.pathname === "/" && (target.searchParams.get("ticker") || "NVDA").toUpperCase() === ticker;
+      if (!stays && !window.confirm("当前模型有未保存修改。放弃草稿并离开？")) {event.preventDefault(); event.stopPropagation();}
+    };
+    window.addEventListener("beforeunload", prevent); window.addEventListener("click", navigation, true);
+    return () => {window.removeEventListener("beforeunload", prevent); window.removeEventListener("click", navigation, true);};
+  }, [dirty, ticker]);
+  useEffect(() => {
+    if (!document) return;
+    let live = true, timer: ReturnType<typeof setTimeout>;
+    const check = async () => {
+      try {
+        const status = await request<{revision: number; source_fingerprint_current: string}>(`/${ticker}/status`);
+        if (live && (status.revision !== document.revision || status.source_fingerprint_current !== document.source_fingerprint_current)) {
+          if (dirty) setRemoteChanged(true);
+          else setReload(n => n + 1);
+        }
+      } catch { /* Existing values remain visible during status outages. */ }
+      finally {if(live) timer = setTimeout(check, 15000);}
+    }; timer = setTimeout(check, 15000); return () => {live = false; clearTimeout(timer);};
+  }, [ticker, document?.revision, document?.source_fingerprint_current, dirty]);
+  useEffect(() => {
+    if (view !== "history") return;
+    let live = true;
+    request<typeof revisions>(`/${ticker}/revisions`).then((rows) => { if (live) setRevisions(rows); }).catch((e) => setError(e.message));
+    return () => { live = false; };
+  }, [view, ticker, document?.revision]);
+  const edit = (cell: Cell, scenario: CaseName, change: { value?: number; reason?: string }) => {
+    setCases((previous) => ({ ...previous, [scenario]: { ...previous[scenario], [cell.key]: { ...previous[scenario][cell.key], ...change, source: "manual" } } })); setDirty(true);
+  };
+  const reset = (cell: Cell, scenario: CaseName) => {
+    setCases((previous) => { const next = { ...previous[scenario] }; delete next[cell.key]; return { ...previous, [scenario]: next }; }); setDirty(true);
+  };
+  const save = async (accept_source_changes = false) => {
+    if (!document) return; const current = generation.current; setSaving(true);
+    try {
+      const saved = await request<Workbook>(`/${ticker}`, { revision: document.revision, cases, message, accept_source_changes, source_fingerprint: document.source_fingerprint_current }, "PUT");
+      if (current === generation.current) { setDocument((previous) => previous && ({ ...previous, ...saved, source_conflicts: [] })); setDirty(JSON.stringify(latestCases.current) !== JSON.stringify(saved.cases)); setRemoteChanged(false); setMessage(""); setError(""); }
+    } catch (e) { if (current === generation.current) setError(e instanceof Error ? e.message : "保存失败"); } finally { if (current === generation.current) setSaving(false); }
+  };
+  const mergeRemote = async () => {
+    if (!document) return; const id = generation.current; setSaving(true);
+    try {
+      const remote = await request<Workbook>(`/${ticker}`);
+      if (id !== generation.current) return;
+      const {merged, conflicts} = mergeCases(document.cases, latestCases.current, remote.cases);
+      setDocument(remote); setCases(merged); setMergeConflicts(conflicts); setRemoteChanged(false); setDirty(JSON.stringify(merged) !== JSON.stringify(remote.cases)); setError("");
+    } catch(e) {setError(e instanceof Error ? e.message : "版本合并失败");} finally {setSaving(false);}
+  };
+  const createWorkbook = async () => {
+    if (dirty) {setError("请先保存当前模型"); return;} setSaving(true);
+    try {
+      const created = await request<Workbook>("", {ticker: newTicker.toUpperCase(), company_name: newName, template_ticker: newTemplate});
+      setPool(await request<typeof pool>("")); setAdding(false); setNewTicker(""); setNewName("");
+      router.push(`/?ticker=${encodeURIComponent(created.ticker)}&view=assumptions`);
+    } catch(e) {setError(e instanceof Error ? e.message : "创建失败");} finally {setSaving(false);}
+  };
+  const exportWorkbook = async (incomplete = false) => {
+    if (!document || dirty) return; setSaving(true);
+    try {
+      const response = await fetch(`/api/workbooks/${ticker}/export?case=${active}&revision=${document.revision}&incomplete=${incomplete}`, { signal: AbortSignal.timeout(180000) });
+      if (!response.ok) { const body = await response.json(); throw new Error(body.detail || "导出失败"); }
+      const url = URL.createObjectURL(await response.blob()), link = window.document.createElement("a");
+      link.href = url; link.download = `DCF_${ticker}_${active}_r${document.revision}${incomplete ? "_INCOMPLETE" : ""}.xlsx`; link.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (e) { setError(e instanceof Error ? e.message : "导出失败"); } finally { setSaving(false); }
+  };
+  const value = (cell: Cell, scenario = active) => calculation?.cases[scenario].values[cell.key] ?? (cell.formula ? null : cell.raw);
+  const inputValue = (cell: Cell, scenario: CaseName) => cases[scenario][cell.key]?.value ?? (typeof value(cell, scenario) === "number" ? value(cell, scenario) as number : null);
+  const assumptions = document?.cells.filter((c) => c.sheet === document.sheets[1]?.name && c.column === 2 && c.editable) || [];
+  const financialSheets = document?.sheets.filter((s) => /利润表|资产负债表|现金流量表|营运资本|income|balance|cashflow/i.test(s.name)) || [];
+  const baseValue = calculation?.cases.base.valid ? calculation.cases.base.metrics.intrinsic : null;
+  const comparablePrice = quote && typeof quote.valuation_price === "number" ? quote.valuation_price : null;
+  const belowBase = !calculating && !quoteError && !document?.source_conflicts.length && !remoteChanged && comparablePrice != null && baseValue != null && comparablePrice < baseValue;
+  const selectedSheet = view === "financials" && !financialSheets.some((s) => s.name === sheet) ? financialSheets[0]?.name : sheet;
+  return <div className={styles.workspace}>
+    <header className={styles.heading}><div><h1><FileSpreadsheet size={22} />模型工作台</h1><p>{document?.workbook_name || ticker} {document && `· 修订 ${document.revision}`}</p></div>
+      <label>股票池 <select aria-label="股票池" value={ticker} onChange={(e) => { if (!dirty || window.confirm("放弃未保存修改并切换股票？")) router.push(`/?ticker=${encodeURIComponent(e.target.value)}&view=${view}`); }}>{pool.map((item) => <option key={item.ticker}>{item.ticker}</option>)}</select></label>
+      <button title="从原模型模板添加股票" aria-label="添加股票模型" onClick={() => setAdding(true)}><Plus size={17}/></button>
+      <div className={styles.actions}><span className={dirty ? styles.warning : styles.muted}>{dirty ? "未保存" : document?.updated_at ? "已保存" : "原始模型"}</span>
+        <button title="重新加载已保存模型" aria-label="重新加载已保存模型" onClick={() => { if (!dirty || window.confirm("放弃未保存修改并重新加载？")) setReload((n) => n + 1); }}><RefreshCw size={17} /></button>
+        <button onClick={() => save()} disabled={!dirty || saving || !document || !!mergeConflicts.length || remoteChanged}><Save size={16} />保存修订</button>
+        <button onClick={() => exportWorkbook()} disabled={dirty || saving || calculating || !!document?.source_conflicts.length || remoteChanged || !calculation?.cases[active].valid} title={dirty ? "请先保存修改" : "基于原始工作簿导出当前情景"}><Download size={16} />导出原模型</button></div></header>
+    {error && <div role="alert" className={styles.error}>{error}</div>}
+    {remoteChanged && <div role="alert" className={styles.error}>后台模型已有更新；未保存草稿仍保留。<button onClick={mergeRemote} disabled={saving}>合并后台版本</button></div>}
+    {mergeConflicts.map(conflict => <div key={`${conflict.scenario}:${conflict.key}`} className={styles.error}><strong>{conflict.scenario} · {conflict.key}</strong><p>本地：{formatted(conflict.mine?.value)} · {conflict.mine?.reason || "无修订理由"}</p><p>后台：{formatted(conflict.theirs?.value)} · {conflict.theirs?.reason || "无修订理由"}</p>{([['保留本地', conflict.mine], ['采用后台', conflict.theirs]] as const).map(([label, selected]) => <button key={label} onClick={() => {setCases(previous => {const next = {...previous[conflict.scenario]}; if(selected) next[conflict.key] = selected; else delete next[conflict.key]; return {...previous, [conflict.scenario]: next};}); setMergeConflicts(previous => previous.filter(item => item !== conflict)); setDirty(true);}}>{label}</button>)}</div>)}
+    {adding && <section className={styles.newModel} aria-label="新股票模型"><div className={styles.caseBar}><h2>新股票模型</h2><button title="关闭" aria-label="关闭新股票模型" onClick={() => setAdding(false)}><X size={16}/></button></div><div className={styles.caseBar}><label>股票代码 <input aria-label="新股票代码" value={newTicker} onChange={e => setNewTicker(e.target.value)} /></label><label>公司名称 <input aria-label="新公司名称" value={newName} onChange={e => setNewName(e.target.value)}/></label><label>原模型模板 <select aria-label="原模型模板" value={newTemplate} onChange={e => setNewTemplate(e.target.value)}>{pool.filter(row => !row.template_ticker).map(row => <option key={row.ticker} value={row.ticker}>{row.ticker} · {row.currency}</option>)}</select></label><button disabled={saving || dirty || !newTicker || !newName} onClick={createWorkbook}>创建模型</button></div><p>继承工作表、公式与币种；公司数值输入清空，待补齐后才能形成有效估值。</p></section>}
+    {document?.source_conflicts.length ? <div role="alert" className={styles.error}>原文件变更冲突：{document.source_conflicts.join("、")}<button disabled={saving || !!mergeConflicts.length || remoteChanged} onClick={() => save(true)}>确认沿用覆盖值并重新关联</button></div> : null}
+    <section className={styles.metrics}><div><small>市场价格 · {quote?.currency || currency}</small><strong>{formatted(quote?.price)}</strong><span>{quoteError || `最近获取 ${quoteAt || "—"}`}</span>{quote?.market_time && <span>行情时间 {new Date(quote.market_time).toLocaleString()}</span>}</div>
+      {CASES.map((scenario) => <div key={scenario} style={{ borderTopColor: colors[scenario] }}><small>{labels[scenario]} · {currency} / 股</small><strong data-testid={`valuation-${scenario}`} style={{ color: colors[scenario] }}>{formatted(calculation?.cases[scenario].valid ? calculation.cases[scenario].metrics.intrinsic : null)}</strong><span>{calculating ? "正在按原公式重算…" : calculation?.cases[scenario].valid ? comparablePrice ? `相对市价 ${formatted((calculation.cases[scenario].metrics.intrinsic! / comparablePrice - 1), "%")}` : "等待同币种行情" : "等待有效计算"}</span></div>)}</section>
+    {belowBase && <div role="alert" className={styles.priceAlert}><Bell size={18} />{ticker} 当前价格低于 {dirty ? "未保存草稿" : "已加载模型"} Base：{formatted(comparablePrice)} &lt; {formatted(baseValue)} {currency}</div>}
+    {quote && quote.currency !== currency && <p className={styles.warning}>{comparablePrice == null ? "缺少汇率，未比较不同币种价格。" : `模型币种价格：${formatted(comparablePrice)} ${currency}（已按市场汇率换算）`}</p>}
+    {reasonCell && <div className={styles.reasonEditor}><div className={styles.caseBar}><strong>{reasonCell.key} · {reasonCell.label} · {labels[active]}</strong><button title="关闭理由编辑" aria-label="关闭理由编辑" onClick={() => setReasonCell(null)}><X size={15}/></button><button title="恢复原模型输入" onClick={() => reset(reasonCell, active)}><RotateCcw size={14}/>恢复原值</button></div><textarea aria-label={`${reasonCell.key} 修订理由`} value={cases[active][reasonCell.key]?.reason ?? reasonCell.reason} onChange={e => edit(reasonCell, active, {reason: e.target.value})} rows={4}/></div>}
+    <nav className={styles.tabs} aria-label="模型视图">{[["pool", "股票池与预警"], ["assumptions", "三情景假设"], ["financials", "财务与预测"], ["comparables", "可比公司"], ["scenarios", "情景模拟"], ["opinions", "市场观点"], ["sheets", "原模型全部工作表"], ["management", "管理层讨论"], ["news", "新闻与讨论"], ["history", "修订记录"]].map(([id, label]) => <button key={id} aria-current={view === id ? "page" : undefined} onClick={() => router.push(`/?ticker=${ticker}&view=${id}`)}>{label}</button>)}</nav>
+    {!document ? <p role="status">读取原始模型…</p> : <>
+      {view !== "news" && <div className={styles.caseBar}><label>当前情景 <select aria-label="当前情景" value={active} onChange={(e) => setActive(e.target.value as CaseName)}>{CASES.map((name) => <option key={name} value={name}>{labels[name]}</option>)}</select></label><span>{!dirty && document.revision === 0 ? "三种情景均从原模型开始，尚未设置差异" : calculation ? `原公式计算 ${calculation.milliseconds} ms` : "首次初始化公式引擎…"}</span>{dirty && <input aria-label="本次修订说明" placeholder="本次修订说明" value={message} onChange={(e) => setMessage(e.target.value)} />}</div>}
+      {calculation && !calculation.cases[active].valid && <div className={styles.error}>{calculation.cases[active].errors.map((item) => `${item.cell}: ${item.error}`).join("；")} {calculation.cases[active].unresolved.length > 0 && `未解析公式 ${calculation.cases[active].unresolved.length} 项`}</div>}
+      {calculation?.cases[active].missing_inputs?.length ? <div className={styles.warning}><details><summary>当前情景待补齐 {calculation.cases[active].missing_inputs?.length} 项输入</summary>{calculation.cases[active].missing_inputs?.join("、")}</details><button disabled={dirty || saving} onClick={() => exportWorkbook(true)}><Download size={15}/>导出未完成模板（无有效估值）</button></div> : null}
+      {view === "assumptions" && <div className={styles.tableScroll}><table className={styles.assumptions}><thead><tr><th>关键假设与依据</th>{CASES.map((name) => <th key={name} style={{ color: colors[name] }}>{labels[name]}</th>)}</tr></thead><tbody>{assumptions.map((cell) => <tr key={cell.key}><th>{cell.label}<small>{cell.sheet}!{cell.address}{cell.format.includes("%") ? " · %" : ""}</small>{cell.formula && <code title={cell.formula}>{cell.formula}</code>}{cell.evidence && <details><summary>历史依据 / 市场观点</summary>{cell.evidence}</details>}</th>{CASES.map((name) => <td key={name}><div className={styles.inputRow}><NumberInput name={`${labels[name]} ${cell.address} ${cell.label}`} value={inputValue(cell, name)} percent={cell.format.includes("%")} onChange={(number) => edit(cell, name, { value: number })} /><button title="恢复原模型数值及理由" aria-label={`恢复 ${name} ${cell.address}`} onClick={() => reset(cell, name)} disabled={!cases[name][cell.key]}><RotateCcw size={14} /></button></div><textarea aria-label={`${labels[name]} ${cell.address} 原因`} rows={3} value={cases[name][cell.key]?.reason ?? cell.reason} onChange={(e) => edit(cell, name, { reason: e.target.value })} placeholder="假设原因 / 来源 / 日期" /></td>)}</tr>)}</tbody></table></div>}
+      {view === "scenarios" && <section className={styles.simulation}><div>{assumptions.filter((cell) => /增长率|毛利率|税率|WACC|Beta|永续/.test(cell.label)).map((cell) => <label key={cell.key}><span>{cell.label}</span><div className={styles.inputRow}><input type="range" aria-label={`${active} ${cell.address} 滑杆`} {...sliderBounds(cell, inputValue(cell, active))} value={inputValue(cell, active) ?? 0} onChange={(e) => edit(cell, active, { value: Number(e.target.value) })} /><NumberInput name={`${active} ${cell.address} 情景数值`} percent={cell.format.includes("%")} value={inputValue(cell, active)} onChange={(number) => edit(cell, active, { value: number })} /><button title="修订理由" aria-label={`情景 ${cell.address} 理由`} onClick={() => setReasonCell(cell)}><MessageSquareText size={14}/></button></div></label>)}</div><div className={styles.chart}><ResponsiveContainer width="100%" height={340}><BarChart data={CASES.map((name) => ({ name: labels[name], value: calculation?.cases[name].valid ? calculation.cases[name].metrics.intrinsic : null }))} margin={{top: 30, right: 30, bottom: 0, left: 10}}><CartesianGrid stroke="#263342" vertical={false} /><XAxis dataKey="name" /><YAxis /><Tooltip formatter={(number) => formatted(number)} />{comparablePrice != null && <ReferenceLine y={comparablePrice} ifOverflow="extendDomain" stroke="#eab308" strokeDasharray="5 4" label={{value: `市价 ${formatted(comparablePrice)}`, position: "insideTopRight", fill: "#eab308"}}/>}<Bar dataKey="value" isAnimationActive={false}>{CASES.map((name) => <ChartCell key={name} fill={colors[name]} />)}</Bar></BarChart></ResponsiveContainer><p>{currency} / 股 · {labels[active]} {dirty ? "未保存修改" : `修订 ${document.revision}`}</p></div></section>}
+      {(view === "sheets" || view === "financials") && <><div className={styles.caseBar}><label>工作表 <select aria-label="工作表" value={selectedSheet} onChange={(e) => setSheet(e.target.value)}>{(view === "financials" ? financialSheets : document.sheets).map((item) => <option key={item.name}>{item.name}</option>)}</select></label><span>原模型历史及预测期间；来源事实尚未独立核验</span></div><WorkbookGrid document={document} name={selectedSheet} values={calculation?.cases[active].values || {}} onReason={setReasonCell} onEdit={(cell, number) => { if (["利润表", "资产负债表", "现金流量表"].includes(cell.sheet)) CASES.forEach(name => edit(cell, name, {value: number})); else edit(cell, active, {value: number}); }} /></>}
+      {view === "pool" && <PoolPanel pool={pool} onSelect={(next) => { if (!dirty || window.confirm("放弃未保存修改并切换股票？")) router.push(`/?ticker=${next}&view=assumptions`); }} />}
+      {view === "financials" && <RatiosPanel calculation={calculation} scenario={active} />}
+      {view === "financials" && <FilingsPanel key={ticker} ticker={ticker} dirty={dirty} onSaved={() => setReload(n => n + 1)} />}
+      {view === "comparables" && <ComparablesPanel key={ticker} ticker={ticker} />}
+      {view === "news" && <StockNewsPage ticker={ticker} />}
+      {view === "management" && <ManagementPanel key={ticker} ticker={ticker} />}
+      {view === "opinions" && <OpinionsPanel key={ticker} ticker={ticker} />}
+      {view === "history" && <section><h2>模型修订</h2>{revisions.length === 0 ? <p>尚无已保存修订。</p> : <table><thead><tr><th>版本</th><th>保存时间</th><th>修订说明</th><th>操作</th></tr></thead><tbody>{revisions.map((revision) => <tr key={revision.revision}><td>r{revision.revision}</td><td>{new Date(revision.updated_at).toLocaleString()}</td><td>{revision.message || "—"}</td><td><button onClick={() => { if (!dirty || window.confirm("替换未保存草稿？")) { setCases(revision.cases); setDirty(true); setMessage(`恢复自 r${revision.revision}`); } }}>恢复为草稿</button></td></tr>)}</tbody></table>}</section>}
+    </>}
+  </div>;
+}
+function WorkbookGrid({ document, name, values, onEdit, onReason }: { document: Workbook; name: string; values: Record<string, string | number | null>; onEdit: (cell: Cell, value: number) => void; onReason: (cell: Cell) => void }) {
+  const sheet = document.sheets.find((item) => item.name === name);
+  const cells = new Map(document.cells.filter((cell) => cell.sheet === name).map((cell) => [`${cell.row}:${cell.column}`, cell]));
+  if (!sheet) return null;
+  return <div className={styles.tableScroll}><table aria-label={name}><tbody>{Array.from({ length: sheet.rows }, (_, row) => <tr key={row}>{Array.from({ length: sheet.columns }, (_, column) => {
+    const cell = cells.get(`${row + 1}:${column + 1}`), number = cell ? values[cell.key] ?? cell.raw : null;
+    return <td key={column} title={cell ? `${cell.key}${cell.formula ? `\n${cell.formula}` : ""}` : ""} className={column === 0 ? styles.rowLabel : undefined}>{cell && !cell.formula && cell.editable ? <div className={styles.inputRow}><NumberInput name={cell.key} value={typeof number === "number" ? number : null} percent={cell.format.includes("%")} onChange={(value) => onEdit(cell, value)} /><button title="修订理由与来源" aria-label={`编辑 ${cell.key} 理由`} onClick={() => onReason(cell)}><MessageSquareText size={12}/></button></div> : cell ? formatted(values[cell.key] ?? (cell.formula ? null : cell.raw), cell.format) : ""}</td>;
+  })}</tr>)}</tbody></table></div>;
+}

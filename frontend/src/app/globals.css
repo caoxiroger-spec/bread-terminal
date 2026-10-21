@@ -1,0 +1,451 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --terminal-bg: #0a0e14;
+  --terminal-panel: #11161f;
+  --terminal-border: #1e2633;
+  --terminal-text: #e6edf3;
+  --terminal-muted: #8b98a5;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--terminal-bg);
+  color: var(--terminal-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  margin: 0;
+}
+
+/* Application shell. These classes keep the desktop terminal usable even when
+   the utility bundle is unavailable during a cold start. */
+.terminal-sidebar {
+  position: fixed;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 176px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  background: #07111b;
+  border-right: 1px solid #182635;
+}
+
+.terminal-brand {
+  height: 50px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  color: #e6edf3;
+  font-size: 14px;
+  font-weight: 700;
+  border-bottom: 1px solid #182635;
+}
+
+.terminal-brand img {
+  width: 28px;
+  height: 28px;
+  object-fit: contain;
+  border-radius: 7px;
+}
+
+.sidebar-navigation {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px 8px;
+}
+
+.nav-group {
+  margin-bottom: 18px;
+}
+
+.nav-group-title {
+  padding: 0 10px 7px;
+  color: #6d7d8f;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.nav-item {
+  min-height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 10px;
+  border-radius: 6px;
+  color: #94a3b8;
+  font-size: 12px;
+  text-decoration: none;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.nav-item:hover {
+  background: #102132;
+  color: #e6edf3;
+}
+
+.nav-item.active {
+  background: #1648a7;
+  color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(78, 161, 255, 0.25) inset;
+}
+
+.sidebar-footer {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px;
+  padding: 11px 10px;
+  color: #b7c3d1;
+  font-size: 11px;
+  background: #0c1b29;
+  border: 1px solid #142a3d;
+  border-radius: 6px;
+}
+
+.sidebar-footer small {
+  display: block;
+  margin-top: 2px;
+  color: #6d7d8f;
+  font-size: 10px;
+}
+
+.status-dot {
+  width: 6px;
+  height: 6px;
+  flex: 0 0 6px;
+  border-radius: 50%;
+  background: #39d98a;
+}
+
+.terminal-topbar {
+  position: fixed;
+  left: 176px;
+  right: 0;
+  top: 0;
+  height: 50px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 0 14px;
+  background: rgba(5, 14, 23, 0.96);
+  border-bottom: 1px solid #182635;
+}
+
+.terminal-main {
+  min-height: 100vh;
+  padding: 66px 16px 24px 192px;
+  background: #06101a;
+  color: #e6edf3;
+}
+
+.company-search {
+  position: relative;
+  width: 270px;
+  min-width: 220px;
+  height: 32px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  color: #8b98a5;
+  background: #0d1a27;
+  border: 1px solid #1d3143;
+  border-radius: 5px;
+}
+
+.company-search input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #e6edf3;
+  font-size: 12px;
+}
+
+.company-search input::placeholder {
+  color: #718295;
+}
+
+.company-search > button {
+  display: flex;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #8b98a5;
+  cursor: pointer;
+}
+
+.search-results {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 36px;
+  z-index: 70;
+  overflow: hidden;
+  background: #0b1825;
+  border: 1px solid #274055;
+  border-radius: 5px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+}
+
+.search-results button {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 52px 1fr auto;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 0;
+  background: transparent;
+  color: #d7e3ee;
+  text-align: left;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.search-results button:hover,
+.search-results button.selected {
+  background: #102b45;
+}
+
+.search-results button span {
+  overflow: hidden;
+  color: #9eb0c1;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-results small {
+  color: #65778a;
+}
+
+.search-message {
+  padding: 10px;
+  color: #8b98a5;
+  font-size: 12px;
+}
+
+.market-strip {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  overflow: hidden;
+}
+
+.market-strip > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 12px;
+  border-left: 1px solid #182635;
+  white-space: nowrap;
+  font-size: 11px;
+}
+
+.market-strip strong {
+  color: #d7e3ee;
+  font-weight: 600;
+}
+
+.market-strip span {
+  color: #9eb0c1;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.icon-button,
+.profile-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  background: transparent;
+  color: #94a3b8;
+  cursor: pointer;
+}
+
+.icon-button {
+  width: 30px;
+  height: 30px;
+  border-radius: 5px;
+}
+
+.icon-button:hover {
+  background: #102132;
+  color: #e6edf3;
+}
+
+.profile-button {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #14263a;
+  color: #dbeafe;
+  font-size: 10px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.mobile-only {
+  display: none;
+}
+
+.sidebar-scrim {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .terminal-sidebar {
+    width: 230px;
+    transform: translateX(-100%);
+    transition: transform 180ms ease;
+  }
+
+  .terminal-sidebar.is-open {
+    transform: translateX(0);
+  }
+
+  .terminal-topbar {
+    left: 0;
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .terminal-main {
+    padding: 62px 12px 20px;
+  }
+
+  .mobile-only {
+    display: inline-flex;
+  }
+
+  .sidebar-scrim {
+    position: fixed;
+    inset: 0;
+    z-index: 35;
+    display: block;
+    background: rgba(0, 0, 0, 0.55);
+    border: 0;
+  }
+
+  .market-strip {
+    display: none;
+  }
+
+  .company-search {
+    width: auto;
+    min-width: 0;
+    flex: 1;
+  }
+}
+
+@media (min-width: 901px) and (max-width: 1200px) {
+  .terminal-main {
+    padding-left: 186px;
+  }
+
+  .terminal-topbar {
+    left: 176px;
+  }
+
+  .market-strip > div {
+    padding: 0 7px;
+  }
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #0a0e14;
+}
+::-webkit-scrollbar-thumb {
+  background: #1e2633;
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #2a3444;
+}
+
+@layer components {
+  .panel {
+    @apply bg-terminal-panel border border-terminal-border rounded-lg;
+  }
+  .panel-header {
+    @apply px-4 py-3 border-b border-terminal-border text-xs font-semibold text-terminal-muted uppercase tracking-wider flex items-center justify-between;
+  }
+  .btn {
+    @apply px-3 py-1.5 rounded-md text-xs font-semibold transition-colors inline-flex items-center justify-center gap-1.5;
+  }
+  .btn-primary {
+    @apply bg-terminal-accent hover:bg-terminal-accentHover text-white;
+  }
+  .btn-outline {
+    @apply border border-terminal-border hover:bg-terminal-panelHover text-terminal-text;
+  }
+  .card-title {
+    @apply text-sm font-semibold text-terminal-text;
+  }
+  .label-muted {
+    @apply text-xxs uppercase tracking-wider text-terminal-muted;
+  }
+  .value-positive {
+    @apply text-terminal-positive;
+  }
+  .value-negative {
+    @apply text-terminal-negative;
+  }
+}
+
+/* Scrolling index ticker */
+@keyframes ticker-scroll {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(-50%);
+  }
+}
+.ticker-track {
+  display: inline-flex;
+  white-space: nowrap;
+  animation: ticker-scroll 22s linear infinite;
+}
+.ticker-track:hover {
+  animation-play-state: paused;
+}
+
+/* WorkspaceGrid: 面板在网格单元内撑满高度, 标题栏显示可拖拽光标 */
+.workspace-grid .panel-header {
+  cursor: move;
+}
+.workspace-grid [data-item-id] > div > .panel {
+  height: 100%;
+}
+.bread-alert-toast {
+  position: fixed; right: 20px; top: 64px; z-index: 80;
+  width: min(460px, calc(100vw - 32px)); display: flex; align-items: start; gap: 12px;
+  padding: 14px; border: 1px solid #40576a; border-left: 3px solid #e4bf67;
+  border-radius: 4px; background: #14212c; color: #e5edf4; font-size: 13px;
+  box-shadow: 0 8px 28px #0005; line-height: 1.6; overflow-wrap: anywhere;
+}
+.bread-alert-toast a { flex: 1; }

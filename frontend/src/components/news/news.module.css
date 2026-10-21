@@ -1,0 +1,30 @@
+.surface {
+  min-width: 0;
+  letter-spacing: 0;
+  overflow-wrap: anywhere;
+}
+
+.surface :is(a, button, input, select):focus-visible {
+  outline: 2px solid #4ea1ff;
+  outline-offset: 3px;
+}
+
+.surface :is(button, select, input) {
+  min-height: 36px;
+}
+
+.surface button:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.surface input[type="search"]::-webkit-search-cancel-button {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .surface * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

@@ -1,0 +1,149 @@
+from typing import Any
+from fastapi import APIRouter, HTTPException, Response
+from pydantic import BaseModel, Field
+from app.services import workbook_workspace as workspace, excel_model_service
+from app.services import workbook_monitor, comparable_companies
+from app.services import filing_facts, filing_sync
+from app.services import management_briefing
+from app.services import market_opinions
+from app.services import workbook_news_monitor
+
+router = APIRouter(prefix="/workbooks", tags=["workbooks"])
+
+
+class Draft(BaseModel):
+    cases: dict[str, dict[str, dict[str, Any]]]
+    revision: int = Field(0, ge=0)
+    message: str = Field("", max_length=2000)
+    accept_source_changes: bool = False
+    source_fingerprint: str | None = None
+
+
+class FilingSync(BaseModel):
+    keys: list[str] = Field(default_factory=list, max_length=2000)
+    revision: int = Field(0, ge=0)
+    enabled: bool = False
+
+
+class NewWorkbook(BaseModel):
+    ticker: str
+    template_ticker: str
+    company_name: str = Field(min_length=1, max_length=160)
+
+
+class PeerSelection(BaseModel):
+    peers: list[str] = Field(default_factory=list, max_length=21)
+
+
+def call(function, *args):
+    try:
+        return function(*args)
+    except workspace.Conflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    except FileNotFoundError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("")
+def catalog():
+    return workspace.list_models()
+
+
+@router.post("")
+def create(draft: NewWorkbook):
+    return call(workspace.create_from_template, draft.ticker, draft.template_ticker, draft.company_name)
+
+
+@router.get("/monitor/overview")
+def overview():
+    return workbook_monitor.overview()
+
+
+@router.get("/monitor/events")
+def events():
+    return workbook_monitor.recent_events()
+
+
+@router.get("/monitor/news-events")
+def news_events():
+    return workbook_news_monitor.recent()
+
+
+@router.get("/{ticker}/status")
+def status(ticker: str):
+    document = call(workspace.get_document, ticker)
+    return {key: document.get(key) for key in ("ticker", "revision", "updated_at", "source_fingerprint_current", "source_conflicts")}
+
+
+@router.get("/{ticker}/quote")
+def quote(ticker: str, currency: str = "USD"):
+    return call(workbook_monitor.quote, ticker, currency)
+
+
+@router.get("/{ticker}/comparables")
+def comparables(ticker: str):
+    return call(comparable_companies.get_comparables, workspace.canonical(ticker))
+
+
+@router.put("/{ticker}/comparables")
+def set_comparables(ticker: str, draft: PeerSelection):
+    return call(comparable_companies.save_selection, workspace.canonical(ticker), draft.peers)
+
+
+@router.get("/{ticker}/management")
+def management(ticker: str, refresh: bool = False):
+    return call(management_briefing.get_briefing, workspace.canonical(ticker), refresh)
+
+
+@router.get("/{ticker}/opinions")
+def opinions(ticker: str):
+    return call(market_opinions.get_opinions, workspace.canonical(ticker))
+
+
+@router.get("/{ticker}/filing-facts")
+def facts(ticker: str, refresh: bool = False):
+    return call(filing_facts.get_facts, workspace.canonical(ticker), refresh)
+
+
+@router.get("/{ticker}/filing-review")
+def filing_review(ticker: str, refresh: bool = False):
+    return call(filing_sync.preview, workspace.canonical(ticker), refresh)
+
+
+@router.post("/{ticker}/filing-sync")
+def sync_filings(ticker: str, draft: FilingSync):
+    return call(filing_sync.synchronize, workspace.canonical(ticker), draft.revision, draft.keys)
+
+
+@router.put("/{ticker}/filing-sync")
+def configure_filings(ticker: str, draft: FilingSync):
+    return call(filing_sync.set_configuration, workspace.canonical(ticker), draft.enabled, draft.keys)
+
+
+@router.get("/{ticker}")
+def get_document(ticker: str):
+    return call(workspace.get_document, ticker)
+
+
+@router.put("/{ticker}")
+def save(ticker: str, draft: Draft):
+    return call(workspace.save_document, ticker, draft.revision, draft.cases, draft.message, draft.accept_source_changes, draft.source_fingerprint)
+
+
+@router.post("/{ticker}/calculate")
+def calculate(ticker: str, draft: Draft):
+    return call(workspace.calculate, ticker, draft.cases)
+
+
+@router.get("/{ticker}/revisions")
+def revisions(ticker: str):
+    return call(workspace.revisions, ticker)
+
+
+@router.get("/{ticker}/export")
+def export(ticker: str, case: str = "base", revision: int = 0, incomplete: bool = False):
+    content, name = call(workspace.export_original, ticker, case, revision, incomplete)
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})

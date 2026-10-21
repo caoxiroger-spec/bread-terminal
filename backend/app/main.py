@@ -1,0 +1,63 @@
+"""FastAPI 应用入口。"""
+from __future__ import annotations
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from app.api import alerts, ai, company, dcf, export, guidance, management, market, news, system, user, watchlist, x
+from app.config import settings
+from app.api import stock_news, workbooks
+from app.services import workbook_monitor
+
+app = FastAPI(
+    title=settings.app_name,
+    version="1.0.0",
+    description="DCF Investment Research Terminal - 专业投研估值工作台",
+)
+
+
+@app.on_event("startup")
+def start_workbook_monitor():
+    workbook_monitor.start()
+
+
+@app.on_event("shutdown")
+def stop_workbook_monitor():
+    workbook_monitor.stop()
+
+# Workbook writes are private to local/configured frontends, not arbitrary sites.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[settings.frontend_origin],
+    allow_origin_regex=r"^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?$",
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+
+@app.get("/")
+def root():
+    return {"service": settings.app_name, "status": "ok"}
+
+
+@app.get("/health")
+def health():
+    return {"status": "ok", "service": "Bread-terminal", "version": "1.0.0"}
+
+
+app.include_router(company.router, prefix=settings.api_prefix)
+app.include_router(stock_news.router, prefix=settings.api_prefix)
+app.include_router(workbooks.router, prefix=settings.api_prefix)
+app.include_router(dcf.router, prefix=settings.api_prefix)
+app.include_router(x.router, prefix=settings.api_prefix)
+app.include_router(guidance.router, prefix=settings.api_prefix)
+app.include_router(management.router, prefix=settings.api_prefix)
+app.include_router(ai.router, prefix=settings.api_prefix)
+app.include_router(export.router, prefix=settings.api_prefix)
+app.include_router(market.router, prefix=settings.api_prefix)
+app.include_router(news.router, prefix=settings.api_prefix)
+app.include_router(user.router, prefix=settings.api_prefix)
+app.include_router(watchlist.router, prefix=settings.api_prefix)
+app.include_router(alerts.router, prefix=settings.api_prefix)
+app.include_router(system.router, prefix=settings.api_prefix)

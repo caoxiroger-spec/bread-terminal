@@ -1,0 +1,12 @@
+ ⚠ Port 3000 is in use, trying 3001 instead.
+Error: [safe-delete] 操作失败: ERROR C:\Users\htlh\CodeBuddy\20260820121955\frontend\.next\types\app: Error during a `trash` operation: Unknown { description: "Some operations were aborted" }
+    at trashViaBinary (D:\Users\htlh\AppData\Local\Programs\CodeBuddy CN\resources\app\extensions\genie\out\vendor\shim\node-safe-delete-shim.cjs:321:15)
+    at trashItem (D:\Users\htlh\AppData\Local\Programs\CodeBuddy CN\resources\app\extensions\genie\out\vendor\shim\node-safe-delete-shim.cjs:334:9)
+    at tryTrash (D:\Users\htlh\AppData\Local\Programs\CodeBuddy CN\resources\app\extensions\genie\out\vendor\shim\node-safe-delete-shim.cjs:604:5)
+    at Object.rmdir (D:\Users\htlh\AppData\Local\Programs\CodeBuddy CN\resources\app\extensions\genie\out\vendor\shim\node-safe-delete-shim.cjs:735:9)
+    at unlinkPath (C:\Users\htlh\CodeBuddy\20260820121955\frontend\node_modules\next\dist\lib\recursive-delete.js:23:32)
+    at unlinkPath (C:\Users\htlh\CodeBuddy\20260820121955\frontend\node_modules\next\dist\lib\recursive-delete.js:31:20)
+    at runNextTicks (node:internal/process/task_queues:65:5)
+    at listOnTimeout (node:internal/timers:567:9)
+    at process.processTimers (node:internal/timers:541:7)
+    at async Promise.all (index 0)
