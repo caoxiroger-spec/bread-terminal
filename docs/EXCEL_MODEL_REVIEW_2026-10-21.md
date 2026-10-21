@@ -161,15 +161,15 @@ MRVL 偏差大是因为它的 `利息及其他非经营` 为 −19.26 亿，占�
 - `_canonical_ticker` / `canonical()` 的正则放宽到 `002998.SZ`、`600519.SH`、`0700.HK`。
 - 验证：三个优彩版本均能 `load_model`，Workbench 计算结果与 LibreOffice 一致。
 
-**g. 工作簿缓存回填脚本**
+**g. 工作簿缓存回填脚本** — 已完成：`scripts/recalc-workbooks.py <模型目录> [--in-place]`，默认只写 `_recalc_out/` 副本并打印每只股票的 `估值摘要!B6`
 
 新增 `scripts/recalc-workbooks.py`：用 `soffice --headless --convert-to xlsx` 重算后，把缓存值写回原文件（保留公式），或输出到 `_recalc_out/`。让用户用任何工具打开都能看到数字。可选，不影响终端本身。
 
-**h. 核心持仓汇总自动生成**
+**h. 核心持仓汇总自动生成** — 已完成：`GET /api/workbooks/portfolio/export`（服务 `workbook_portfolio.py`），Workbench 股票池页「导出核心持仓汇总」按钮
 
 后端已有 `/workbooks/monitor/overview` 与 `/workbooks` 列表。新增 `GET /workbooks/export/portfolio` 用 openpyxl 生成 `核心持仓.xlsx`：每行 = 一只股票的 Base 情景（股价、Beta、WACC、g、公允价值、上行空间、EV、终值占比、评级），数值来自 Workbench 计算，并附来源工作簿名与修订号。替代手填表。
 
-**i. 控股模型警告外显**
+**i. 控股模型警告外显** — 已完成：股票池列表带 `warnings` / `engine_available`，Workbench 股票代码旁显示 ⚠（悬停看原因）与「仅原公式」标记；汇总表「备注」列同样列出
 
 `excel_model_service` 的 `audit.warnings`（BRK.B 非复利投影）在 Workbench 股票池和导出 Cover 中显示。
 
@@ -234,4 +234,18 @@ soffice --headless --calc --convert-to xlsx --outdir /tmp/out NVDA/DCF_NVDA_估�
 - 没有启动完整前后端做浏览器端到端检查。
 - 没有真实调用行情、新闻、SEC、LLM 接口。
 - 模型仓库（`dcf-valuation-models`）本身未改动：根目录副本归档、核心持仓表、优彩资源目录整理仍待做（P0-a / P1）。
-- P1-g（LibreOffice 回填缓存脚本）、P1-h（核心持仓自动生成）、P1-i（控股模型警告外显）、P2 未做。
+- P2 工程项未做（LLM 降级改报错、Alerts 后台任务、偏好设置、鉴权、仓库卫生）。
+
+### 第三批（汇总表、回填脚本、警告外显）
+
+| 文件 | 修改 |
+| --- | --- |
+| `backend/app/services/workbook_portfolio.py` | 新增：遍历股票池，对每只股票按已保存修订执行 `workspace.calculate()`，生成「估值汇总」+「说明」两表；评级阈值与原工作簿 `估值摘要!A26` 一致（>15% 低估 / −10%~15% 合理 / 其余高估），不输出加仓减仓建议；引擎不复现的模型标「仅工作簿公式」 |
+| `backend/app/api/workbooks.py` | `GET /workbooks/portfolio/export` |
+| `frontend/src/components/workbench/Panels.tsx`、`Workbench.tsx` | 股票池页加导出按钮；股票代码旁 ⚠ 与「仅原公式」标记 |
+| `scripts/recalc-workbooks.py` | 新增：LibreOffice 无头重算，副本输出到 `_recalc_out/`，`--in-place` 才覆盖并先备份 |
+| `backend/tests/test_workbook_portfolio.py` | 新增：评级阈值；真实模型下 NVDA/BRK.B 行与 LibreOffice 值一致、12 行齐全、无投资建议列 |
+
+验证：有模型目录 303 passed / 3 skipped；无模型目录 268 passed / 38 skipped；前端 107 passed、`tsc` 通过；`recalc-workbooks.py` 在 NVDA/MRVL 副本上输出 189.1056 / 79.4984，原文件未改动；TestClient 实测 `/api/workbooks/portfolio/export` 返回 12 行。
+
+这张自动生成的汇总表可以替代模型仓库里手填的 `DCF_估值模型_核心持仓.xlsx`（该表 NVDA 写 WACC 14%、公允 $72.42，已与单模型脱节）。
