@@ -25,7 +25,7 @@ function NumberInput({ value, percent, name, onChange }: { value: number | null;
 export default function Workbench() {
   const params = useSearchParams(), router = useRouter();
   const ticker = (params.get("ticker") || "NVDA").toUpperCase(), view = params.get("view") || "pool";
-  const [pool, setPool] = useState<{ ticker: string; currency: string; template_ticker?: string }[]>([]);
+  const [pool, setPool] = useState<{ ticker: string; currency: string; template_ticker?: string; engine_available?: boolean; warnings?: string[] }[]>([]);
   const [document, setDocument] = useState<Workbook | null>(null);
   const [cases, setCases] = useState<Cases>({ bear: {}, base: {}, bull: {} });
   const [calculation, setCalculation] = useState<Calculation | null>(null);

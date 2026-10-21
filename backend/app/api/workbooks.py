@@ -7,6 +7,7 @@ from app.services import filing_facts, filing_sync
 from app.services import management_briefing
 from app.services import market_opinions
 from app.services import workbook_news_monitor
+from app.services import workbook_portfolio
 
 router = APIRouter(prefix="/workbooks", tags=["workbooks"])
 
@@ -69,6 +70,14 @@ def events():
 @router.get("/monitor/news-events")
 def news_events():
     return workbook_news_monitor.recent()
+
+
+@router.get("/portfolio/export")
+def portfolio_export():
+    """核心持仓汇总:每只股票已保存修订的三情景结果,由原工作簿公式计算。"""
+    content = call(workbook_portfolio.build_portfolio)
+    return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": 'attachment; filename="DCF_portfolio_summary.xlsx"'})
 
 
 @router.get("/{ticker}/status")
