@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { TrendingUp, TrendingDown, Activity } from "lucide-react";
+import { usePreferences } from "@/hooks/usePreferences";
 import { api } from "@/services/api";
 import { STOCK_POOL } from "@/utils/stockPool";
 import { setDefaultTicker } from "@/utils/ticker";
@@ -62,6 +63,7 @@ function fmtChange(pct: number | undefined): string {
 }
 
 export default function MarketsPage() {
+  const { show_change } = usePreferences();
   const router = useRouter();
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [indices, setIndices] = useState<IndexItem[]>([]);
@@ -214,7 +216,7 @@ export default function MarketsPage() {
               <th className="px-4 py-2">公司</th>
               <th className="px-4 py-2">板块</th>
               <th className="px-4 py-2 text-right">现价</th>
-              <th className="px-4 py-2 text-right">今日涨跌</th>
+              {show_change && <th className="px-4 py-2 text-right">今日涨跌</th>}
               <th className="px-4 py-2 text-right">市值</th>
             </tr>
           </thead>
@@ -231,13 +233,13 @@ export default function MarketsPage() {
                   <td className="px-4 py-2.5 text-terminal-text">{q.name}</td>
                   <td className="px-4 py-2.5 text-xs text-terminal-muted">{q.sector}</td>
                   <td className="px-4 py-2.5 text-right">{q.loading ? "…" : q.error ? "—" : `$${fmt(q.price)}`}</td>
-                  <td className="px-4 py-2.5 text-right">
+                  {show_change && (<td className="px-4 py-2.5 text-right">
                     {q.loading ? "…" : q.error ? "—" : (
                       <span className={`${up ? "value-positive" : "value-negative"}`}>
                         {up ? "+" : ""}{fmt(q.change)}%
                       </span>
                     )}
-                  </td>
+                  </td>)}
                   <td className="px-4 py-2.5 text-right">{q.loading ? "…" : fmtCompact(q.marketCap)}</td>
                 </tr>
               );

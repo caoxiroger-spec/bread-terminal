@@ -449,3 +449,10 @@ body {
   box-shadow: 0 8px 28px #0005; line-height: 1.6; overflow-wrap: anywhere;
 }
 .bread-alert-toast a { flex: 1; }
+
+/* 偏好设置:列表密度。compact 为默认;comfortable 加大表格行距(覆盖工具类 py-*)。 */
+html[data-density="comfortable"] table td,
+html[data-density="comfortable"] table th {
+  padding-top: 0.7rem !important;
+  padding-bottom: 0.7rem !important;
+}

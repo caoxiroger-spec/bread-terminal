@@ -16,6 +16,7 @@ states = Table("workbook_price_states", workspace.metadata, Column("ticker", Str
 _stop = threading.Event()
 _thread = None
 _research_thread = None
+_alert_thread = None
 _snapshots = {}
 _lock = threading.Lock()
 _filing_checks = {}
@@ -126,8 +127,17 @@ def _research_loop():
             _stop.wait(300)
 
 
+def _alert_loop():
+    """价格预警后台检查:终端运行期间每 ALERT_MONITOR_INTERVAL 秒一轮;关闭终端后不再检查。"""
+    from app.services import alert_service
+    interval = max(15, int(os.environ.get("ALERT_MONITOR_INTERVAL", "60")))
+    while not _stop.is_set():
+        alert_service.run_cycle()
+        _stop.wait(interval)
+
+
 def start():
-    global _thread, _research_thread
+    global _thread, _research_thread, _alert_thread
     if os.environ.get("WORKBOOK_MONITOR_ENABLED", "1") == "0" or os.environ.get("PYTEST_CURRENT_TEST"):
         return
     if _thread and _thread.is_alive():
@@ -137,6 +147,9 @@ def start():
     _thread.start()
     _research_thread = threading.Thread(target=_research_loop, name="workbook-news-monitor", daemon=True)
     _research_thread.start()
+    if os.environ.get("ALERT_MONITOR_ENABLED", "1") != "0":
+        _alert_thread = threading.Thread(target=_alert_loop, name="alert-monitor", daemon=True)
+        _alert_thread.start()
 
 
 def stop():

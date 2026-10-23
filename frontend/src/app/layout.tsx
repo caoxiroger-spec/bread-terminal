@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import "./globals.css";
 import Sidebar from "@/components/layout/Sidebar";
 import TopBar from "@/components/layout/TopBar";
+import PreferencesBoot from "@/components/layout/PreferencesBoot";
 
 export const metadata: Metadata = {
   title: "Bread-terminal",
@@ -18,6 +19,7 @@ export default function RootLayout({
   return (
     <html lang="zh-CN">
       <body className="min-h-screen bg-terminal-bg text-terminal-text">
+        <PreferencesBoot />
         <Suspense><Sidebar /></Suspense>
         <TopBar />
         <main className="terminal-main">{children}</main>

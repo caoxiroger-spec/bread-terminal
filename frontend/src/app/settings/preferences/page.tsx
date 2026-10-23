@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Check, RotateCcw, Save, Settings } from "lucide-react";
 import { api } from "@/services/api";
 import { getDefaultTicker, setDefaultTicker } from "@/utils/ticker";
+import { PREF_KEYS, writePreferences } from "@/hooks/usePreferences";
 
 type Preferences = {
   default_ticker: string;
@@ -12,11 +13,7 @@ type Preferences = {
   show_change: boolean;
 };
 
-const LOCAL_KEYS = {
-  currency: "terminal.prefs.currency",
-  density: "terminal.prefs.density",
-  showChange: "terminal.prefs.showChange",
-};
+const LOCAL_KEYS = PREF_KEYS;
 
 const FALLBACK: Preferences = {
   default_ticker: "NVDA",
@@ -42,9 +39,7 @@ function readLocalPreferences(): Preferences {
 function writeLocalPreferences(prefs: Preferences) {
   try {
     setDefaultTicker(prefs.default_ticker);
-    localStorage.setItem(LOCAL_KEYS.currency, prefs.currency);
-    localStorage.setItem(LOCAL_KEYS.density, prefs.density);
-    localStorage.setItem(LOCAL_KEYS.showChange, String(prefs.show_change));
+    writePreferences({ currency: prefs.currency, density: prefs.density, show_change: prefs.show_change });
   } catch {
     // ignore
   }
@@ -167,6 +162,7 @@ export default function PreferencesPage() {
           <div className="flex flex-wrap items-center justify-between gap-3 p-4">
             <div>
               <div className="text-sm font-medium">Display currency</div>
+              <div className="text-xs text-amber-300">仅保存设置。全站折算需要汇率源,目前行情与模型仍按各自币种显示。</div>
               <div className="text-xs text-terminal-muted">Currency used for formatted values.</div>
             </div>
             <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="input w-32">

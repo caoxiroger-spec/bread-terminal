@@ -48,7 +48,11 @@ celery_app.conf.beat_schedule = {
         "task": "app.tasks.dcf.recalc_all",
         "schedule": crontab(hour=6, minute=30),
     },
+    "check-price-alerts-1min": {
+        "task": "app.tasks.alerts.check_all",
+        "schedule": 60.0,
+    },
 }
 
 # 导入任务模块以注册任务
-from app.tasks import dcf, financials, market, x_monitor, seed  # noqa: E402,F401
+from app.tasks import alerts, dcf, financials, market, x_monitor, seed  # noqa: E402,F401

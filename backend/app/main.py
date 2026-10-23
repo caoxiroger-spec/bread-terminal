@@ -1,6 +1,8 @@
 """FastAPI 应用入口。"""
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -9,21 +11,25 @@ from app.config import settings
 from app.api import stock_news, workbooks
 from app.services import workbook_monitor
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """建表(幂等)后启动模型监控、新闻监控与价格预警的后台线程;服务停止时一并停止。"""
+    from app.database.init import create_tables
+
+    create_tables()
+    workbook_monitor.start()
+    try:
+        yield
+    finally:
+        workbook_monitor.stop()
+
+
 app = FastAPI(
     title=settings.app_name,
     version="1.0.0",
     description="DCF Investment Research Terminal - 专业投研估值工作台",
+    lifespan=lifespan,
 )
-
-
-@app.on_event("startup")
-def start_workbook_monitor():
-    workbook_monitor.start()
-
-
-@app.on_event("shutdown")
-def stop_workbook_monitor():
-    workbook_monitor.stop()
 
 # Workbook writes are private to local/configured frontends, not arbitrary sites.
 app.add_middleware(

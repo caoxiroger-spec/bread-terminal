@@ -58,3 +58,18 @@ _*.log
 _*.png
 *_err.log
 .vite/
+
+# --- 调试与运行产物(不入库) ---
+*.err
+*.lnk
+_smoke_report.txt
+_route_console_scan.json
+launcher/last-session.json
+launcher/shot_*.png
+launcher/_*
+!launcher/_build_fe.ps1
+/_*.py
+backend/_*.py
+backend/tmp_*.json
+frontend/dcf_test_out.txt
+frontend/package-lock.json

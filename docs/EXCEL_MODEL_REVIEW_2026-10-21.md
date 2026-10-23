@@ -234,7 +234,30 @@ soffice --headless --calc --convert-to xlsx --outdir /tmp/out NVDA/DCF_NVDA_估�
 - 没有启动完整前后端做浏览器端到端检查。
 - 没有真实调用行情、新闻、SEC、LLM 接口。
 - 模型仓库（`dcf-valuation-models`）本身未改动：根目录副本归档、核心持仓表、优彩资源目录整理仍待做（P0-a / P1）。
-- P2 工程项未做（LLM 降级改报错、Alerts 后台任务、偏好设置、鉴权、仓库卫生）。
+- 鉴权 / 多用户仍未做：所有数据归属硬编码的 `demo@local`，部署到局域网之外前必须加登录。
+- 偏好里的「显示币种」只保存设置，未做全站折算（没有汇率源）；页面上已如实标注。
+- 预警通知只有终端内通知（顶栏铃铛与弹出提示）；没有邮件 / 系统推送；终端关闭后进程内检查停止（Docker 部署可由 Celery 任务接管）。
+
+### 第四批（P2 工程项，2026-10-23）
+
+| 文件 | 修改 |
+| --- | --- |
+| `backend/app/services/alert_service.py` | 新增：预警评估 / 落库 / 触发事件（`alert_events` 表）统一实现；行情缺失不触发不猜价 |
+| `backend/app/api/alerts.py` | `/alerts/check` 改调服务；新增 `GET /alerts/events` |
+| `backend/app/services/workbook_monitor.py` | 新增 `alert-monitor` 线程，每 `ALERT_MONITOR_INTERVAL`（默认 60）秒检查一次；`ALERT_MONITOR_ENABLED=0` 关闭 |
+| `backend/app/tasks/alerts.py`、`celery_app.py` | Celery 任务 `app.tasks.alerts.check_all`，beat 每 60 秒（Docker 部署） |
+| `backend/app/main.py` | `on_event` → `lifespan`；启动时幂等建表 |
+| `backend/pytest.ini` | `asyncio_default_fixture_loop_scope = function` |
+| `frontend/src/hooks/usePreferences.ts`、`components/layout/PreferencesBoot.tsx`、`app/layout.tsx`、`globals.css` | 偏好全站生效：启动读本地偏好并与服务端同步；密度写到 `<html data-density>`，comfortable 加大表格行距 |
+| `frontend/src/app/{markets,screener,watchlist}/page.tsx` | 「涨跌」列受 `show_change` 控制 |
+| `frontend/src/app/settings/preferences/page.tsx` | 复用同一组键；保存后派发事件即时生效；币种选项标注"仅保存设置" |
+| `frontend/src/components/layout/TopBar.tsx` | 轮询 `/alerts/events`，触发时弹出提示并计入铃铛未读 |
+| `.gitignore`、仓库 | 移除 56 个被跟踪的调试脚本、`.err` 日志、截图、`.lnk`、`last-session.json`、`package-lock.json`；`pnpm-workspace.yaml` 修正为单包 |
+| `backend/tests/test_alert_service.py` | 新增：触发 / 恢复 / 重复不记录 / 行情缺失 / 后台周期吞错 |
+
+LLM：`/ai/status` 与 `/ai/research` 对未实现的 provider 已返回 `unsupported_provider`，README 已只列 zhipu/openai/mock，无需再改。
+
+验证：有模型目录 306 passed / 3 skipped（警告 11 → 7）；无模型目录 271 passed / 38 skipped；前端 107 passed、`tsc` 通过；TestClient 实测创建预警 → 检查 → 触发事件记录 1 条。
 
 ### 第三批（汇总表、回填脚本、警告外显）
 

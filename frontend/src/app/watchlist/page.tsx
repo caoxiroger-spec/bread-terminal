@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, X, Star, TrendingUp, TrendingDown } from "lucide-react";
+import { usePreferences } from "@/hooks/usePreferences";
 import { api } from "@/services/api";
 import { STOCK_POOL } from "@/utils/stockPool";
 import { setDefaultTicker } from "@/utils/ticker";
@@ -45,6 +46,7 @@ function fmtCompact(v: number | undefined) {
 }
 
 export default function WatchlistPage() {
+  const { show_change } = usePreferences();
   const router = useRouter();
   const [items, setItems] = useState<WatchItem[]>([]);
   const [rows, setRows] = useState<Record<string, WatchRow>>({});
@@ -203,7 +205,7 @@ export default function WatchlistPage() {
                 <th className="px-4 py-2">Ticker</th>
                 <th className="px-4 py-2">公司</th>
                 <th className="px-4 py-2 text-right">现价</th>
-                <th className="px-4 py-2 text-right">今日涨跌</th>
+                {show_change && <th className="px-4 py-2 text-right">今日涨跌</th>}
                 <th className="px-4 py-2 text-right">市值</th>
                 <th className="px-4 py-2 text-right">P/E</th>
                 <th className="px-4 py-2 text-right">EV/EBITDA</th>
@@ -232,14 +234,14 @@ export default function WatchlistPage() {
                     <td className="px-4 py-3 text-right font-medium">
                       {r?.loading ? "…" : r?.error ? "—" : `$${fmt(r?.price)}`}
                     </td>
-                    <td className="px-4 py-3 text-right">
+                    {show_change && (<td className="px-4 py-3 text-right">
                       {r?.loading ? "…" : r?.error ? "—" : (
                         <span className={`inline-flex items-center gap-1 ${up ? "value-positive" : "value-negative"}`}>
                           {up ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
                           {fmt(r?.change)}%
                         </span>
                       )}
-                    </td>
+                    </td>)}
                     <td className="px-4 py-3 text-right">{r?.loading ? "…" : fmtCompact(r?.marketCap)}</td>
                     <td className="px-4 py-3 text-right">{r?.loading ? "…" : r?.pe ? `${fmt(r.pe)}x` : "—"}</td>
                     <td className="px-4 py-3 text-right">{r?.loading ? "…" : r?.evEbitda ? `${fmt(r.evEbitda)}x` : "—"}</td>

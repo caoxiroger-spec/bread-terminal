@@ -24,20 +24,22 @@ export default function TopBar() {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let active = true, timer: ReturnType<typeof setTimeout>;
-    let seenPrice = Number(localStorage.getItem("bread.price-event-seen") || 0), seenNews = Number(localStorage.getItem("bread.news-event-seen") || 0);
+    let seenPrice = Number(localStorage.getItem("bread.price-event-seen") || 0), seenNews = Number(localStorage.getItem("bread.news-event-seen") || 0), seenAlerts = Number(localStorage.getItem("bread.alert-event-seen") || 0);
     const poll = async () => {
       try {
-        const [prices, news] = await Promise.all([
+        const [prices, news, alerts] = await Promise.all([
           api.get<{id: number; ticker: string; price: number; valuation_price: number; base: number; quote_currency: string; currency: string}[]>("/workbooks/monitor/events"),
-          api.get<{id: number; ticker: string; title: string}[]>("/workbooks/monitor/news-events")
+          api.get<{id: number; ticker: string; title: string}[]>("/workbooks/monitor/news-events"),
+          api.get<{id: number; ticker: string; condition: string; target: number; current_price: number | null; quote_currency?: string}[]>("/alerts/events").catch(() => [] as {id: number; ticker: string; condition: string; target: number; current_price: number | null; quote_currency?: string}[])
         ]);
         if (!active) return;
-        const newPrices = prices.filter(row => row.id > seenPrice), newNews = news.filter(row => row.id > seenNews);
-        setUnread(n => n + newPrices.length + newNews.length);
-        if (newPrices.length) {const row = newPrices[0]; setAlert({ticker: row.ticker, text: `市价${row.quote_currency !== row.currency ? "折合" : ""} ${row.valuation_price.toFixed(2)} ${row.currency} 低于已保存 Base ${row.base.toFixed(2)} ${row.currency}`, view: "pool"});}
+        const newPrices = prices.filter(row => row.id > seenPrice), newNews = news.filter(row => row.id > seenNews), newAlerts = alerts.filter(row => row.id > seenAlerts);
+        setUnread(n => n + newPrices.length + newNews.length + newAlerts.length);
+        if (newAlerts.length) {const row = newAlerts[0]; setAlert({ticker: row.ticker, text: `价格预警触发：现价 ${row.current_price == null ? "—" : row.current_price.toFixed(2)} ${row.quote_currency || ""} ${row.condition === "above" ? "≥" : "≤"} 目标 ${row.target.toFixed(2)}`, view: "pool"});}
+        else if (newPrices.length) {const row = newPrices[0]; setAlert({ticker: row.ticker, text: `市价${row.quote_currency !== row.currency ? "折合" : ""} ${row.valuation_price.toFixed(2)} ${row.currency} 低于已保存 Base ${row.base.toFixed(2)} ${row.currency}`, view: "pool"});}
         else if (newNews.length) {const row = newNews[0]; setAlert({ticker: row.ticker, text: `待评估重要信息：${row.title}`, view: "news"});}
-        seenPrice = Math.max(seenPrice, ...prices.map(row => row.id)); seenNews = Math.max(seenNews, ...news.map(row => row.id));
-        localStorage.setItem("bread.price-event-seen", String(seenPrice)); localStorage.setItem("bread.news-event-seen", String(seenNews));
+        seenPrice = Math.max(seenPrice, ...prices.map(row => row.id)); seenNews = Math.max(seenNews, ...news.map(row => row.id)); seenAlerts = Math.max(seenAlerts, ...alerts.map(row => row.id));
+        localStorage.setItem("bread.price-event-seen", String(seenPrice)); localStorage.setItem("bread.news-event-seen", String(seenNews)); localStorage.setItem("bread.alert-event-seen", String(seenAlerts));
       } catch { /* Monitoring failure must not interrupt navigation. */ }
       finally {if (active) timer = setTimeout(poll, 15000);}
     }; poll(); return () => {active = false; clearTimeout(timer);};

@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models import Alert, Company, User
-from app.services import company_service
+from app.services import alert_service, company_service
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
 
@@ -71,26 +71,7 @@ def _get_or_create_company(db: Session, ticker: str) -> Company:
 
 
 def _serialize_alert(db: Session, row: Alert, company: Company) -> AlertItem:
-    market = company_service.get_market(company.ticker)
-    current = market.get("price")
-    triggered = False
-    if current is not None and row.condition:
-        cond = row.condition.get("operator")
-        value = row.condition.get("value")
-        if cond == "GTE":
-            triggered = current >= float(value)
-        elif cond == "LTE":
-            triggered = current <= float(value)
-    return AlertItem(
-        id=str(row.id),
-        ticker=company.ticker,
-        condition="above" if row.condition and row.condition.get("operator") == "GTE" else "below",
-        target=float(row.condition.get("value")) if row.condition and row.condition.get("value") is not None else 0.0,
-        note=row.message,
-        current_price=current,
-        triggered=triggered,
-        created_at=row.created_at,
-    )
+    return AlertItem(**{key: value for key, value in alert_service.evaluate(row, company).items() if key in AlertItem.model_fields})
 
 
 @router.get("", response_model=List[AlertItem])
@@ -113,33 +94,15 @@ def list_alerts(db: Session = Depends(get_db)):
 
 @router.post("/check", response_model=List[AlertItem])
 def check_alerts(db: Session = Depends(get_db)):
-    """刷新所有预警的触发状态,并将触发时间写回数据库。"""
-    user = _get_demo_user(db)
-    rows = (
-        db.query(Alert, Company)
-        .outerjoin(Company, Alert.company_id == Company.id)
-        .filter(Alert.user_id == user.id)
-        .order_by(Alert.created_at.desc())
-        .all()
-    )
-    items: List[AlertItem] = []
-    dirty = False
-    now = datetime.now(timezone.utc)
-    for alert, company in rows:
-        if company is None:
-            continue
-        item = _serialize_alert(db, alert, company)
-        items.append(item)
-        should_trigger = item.triggered
-        if should_trigger and alert.triggered_at is None:
-            alert.triggered_at = now
-            dirty = True
-        elif not should_trigger and alert.triggered_at is not None:
-            alert.triggered_at = None
-            dirty = True
-    if dirty:
-        db.commit()
-    return items
+    """刷新所有预警的触发状态并写回触发时间;后台线程与 Celery 任务走同一逻辑。"""
+    return [AlertItem(**{key: value for key, value in item.items() if key in AlertItem.model_fields})
+            for item in alert_service.check_all(db)]
+
+
+@router.get("/events")
+def alert_events():
+    """最近的触发事件(由未触发变为触发时记录),供顶栏通知轮询。"""
+    return alert_service.recent_events()
 
 
 @router.post("", response_model=AlertItem)

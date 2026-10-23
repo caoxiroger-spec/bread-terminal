@@ -22,7 +22,7 @@
 - **AI 投资研究**:结合财务 / DCF / 市场 / X 回答投资问题
 - **原模型工作台**:直接读取用户的 DCF 工作簿(美股模板、控股模板、A 股模板),用原工作簿公式计算三情景,导出保留公式的原格式文件
 - **Excel 快照导出**:13 个 Sheet 的计算快照(静态数值,不含公式联动)与公式审计
-- **Watchlist / Alerts**:自选股与估值/事件告警
+- **Watchlist / Alerts**:自选股;价格预警在终端运行期间每分钟后台检查,触发时顶栏提示(无邮件/系统推送;关闭终端后停止)
 
 ---
 
@@ -169,9 +169,10 @@ pytest                                  # Linux/macOS
 | P2 | 三情景、WACC Auto/Manual、Sensitivity 热力图、Cross Check、Scenario Matrix | ✅ |
 | P3 | X 监控、AI 分类/摘要/DCF Impact | ✅ |
 | P4 | Excel 快照导出、审计 | ✅ |
-| P5 | Watchlist、Alerts(页面内)、AI Research(需配置 LLM) | 部分完成:无后台预警与通知 |
+| P5 | Watchlist、Alerts(终端运行期间后台检查 + 顶栏通知;Docker 下 Celery 任务)、AI Research(需配置 LLM) | ✅(无邮件/系统推送) |
 | P6 | 原模型工作台、桌面启动器、测试 | ✅(Windows 启动器依赖本机 Python/Node) |
-| P7 | A 股模板、后台预警、全局偏好、鉴权 | 进行中,见 `docs/EXCEL_MODEL_REVIEW_2026-10-21.md` |
+| P7 | A 股模板、后台预警、列表密度/涨跌列偏好 | ✅,见 `docs/EXCEL_MODEL_REVIEW_2026-10-21.md` |
+| P8 | 鉴权与多用户、显示币种折算、邮件/系统推送 | 待开始;当前为单机工具,所有数据归属同一演示用户 |
 
 ---
 
