@@ -86,7 +86,7 @@ _IR_RESOURCES: Dict[str, Dict[str, str]] = {
     "GOOGL": {
         "website": "https://abc.xyz/",
         "events": "https://abc.xyz/investor/events/",
-        "results": "https://abc.xyz/investor/",
+        "results": "https://abc.xyz/investor/earnings/",
         "presentations": None,
         "video": None,
     },
@@ -155,6 +155,9 @@ _IR_RESOURCES: Dict[str, Dict[str, str]] = {
     },
 }
 
+# Share-class aliases apply only to official IR resources, not security identity or valuation.
+_IR_RESOURCE_ALIASES = {"GOOG": "GOOGL"}
+
 _YOUTUBE = "https://www.youtube.com/results?search_query="
 
 
@@ -163,7 +166,9 @@ def _search_url(q: str) -> str:
 
 
 def _build_items(ticker: str, company_name: str) -> List[Dict[str, Any]]:
-    res = _IR_RESOURCES.get(ticker.upper())
+    resource_ticker = ticker.upper()
+    resource_ticker = _IR_RESOURCE_ALIASES.get(resource_ticker, resource_ticker)
+    res = _IR_RESOURCES.get(resource_ticker)
     name_q = company_name or ticker
 
     items: List[Dict[str, Any]] = []
