@@ -9,6 +9,7 @@ from sqlalchemy import Table, Column, String, Integer, JSON, select, insert, upd
 from fastapi.encoders import jsonable_encoder
 from app.services import workbook_workspace as workspace, company_service, excel_model_service
 from app.providers.tencent import TencentMarketProvider
+from app.services.market_quote import quote_error as validate_quote
 
 events = Table("workbook_price_events", workspace.metadata, Column("id", Integer, primary_key=True, autoincrement=True),
                Column("ticker", String(24)), Column("payload", JSON))
@@ -26,19 +27,8 @@ def quote(ticker, currency=None):
     ticker = workspace.canonical(ticker)
     data = company_service.get_market(ticker)
     price = data.get("price")
-    valid = data.get("data_available") and not data.get("is_demo") and isinstance(price, (int, float)) and price > 0
-    quote_error = None
-    try:
-        timestamp = data.get("market_time")
-        timestamp = datetime.fromisoformat(timestamp.replace("Z", "+00:00")) if isinstance(timestamp, str) else timestamp
-        if not isinstance(timestamp, datetime) or timestamp.tzinfo is None:
-            raise ValueError("行情时间缺失")
-        age = (datetime.now(timezone.utc) - timestamp).total_seconds()
-        if age > 5 * 86400 or age < -300:
-            raise ValueError("行情时间过旧或异常")
-    except (ValueError, TypeError):
-        valid = False
-        quote_error = "行情时间不可核验或已过期，暂停价格预警"
+    quote_error = validate_quote(data)
+    valid = quote_error is None
     converted = price if valid and (currency is None or data.get("currency") == currency) else None
     fx = None
     if valid and currency == "CNY" and data.get("currency") == "USD":
@@ -166,3 +156,4 @@ def recent_events():
     workspace._tables()
     with workspace.engine.connect() as connection:
         return [{"id": row.id, **row.payload} for row in connection.execute(select(events).order_by(events.c.id.desc()).limit(100))]
+
