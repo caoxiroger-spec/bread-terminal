@@ -24,6 +24,7 @@ def test_social_is_configured():
     assert _provider().is_configured() is True
 
 
+@pytest.mark.live_network
 def test_social_post_shape_and_honesty():
     """真实抓取时,帖子字段完整且明确标注 is_demo=False、真实来源类别。"""
     try:
@@ -39,6 +40,7 @@ def test_social_post_shape_and_honesty():
         assert p["id"] and p["text"] and p["url"] and p["created_at"]
 
 
+@pytest.mark.live_network
 def test_social_real_fetch_nonempty():
     """对高活跃标的(AMD)真实抓取应非空。"""
     try:
@@ -89,6 +91,7 @@ def test_social_dedup():
     assert len(posts) == 2
 
 
+@pytest.mark.live_network
 def test_social_unknown_ticker_handled():
     """对无 stream 的标的,不应抛未捕获异常(返回空或跳过)。"""
     try:
