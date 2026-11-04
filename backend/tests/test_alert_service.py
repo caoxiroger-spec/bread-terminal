@@ -181,9 +181,9 @@ def test_workbook_monitor_uses_same_quote_validation(monkeypatch, overrides):
 @pytest.mark.parametrize("timestamp", [
     datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
     datetime.now(timezone.utc),
-    (datetime.now(timezone.utc) - timedelta(days=4)).isoformat(),
+    (datetime.now(timezone.utc) - timedelta(hours=23)).isoformat(),
 ])
-def test_verifiable_quote_formats_and_weekend_allowance(alert_db, monkeypatch, timestamp):
+def test_verifiable_quote_formats_within_age_limit(alert_db, monkeypatch, timestamp):
     monkeypatch.setattr(alert_service.company_service, "get_market", lambda *_: _quote(market_time=timestamp))
     _create(alert_db, "NVDA", "GTE", 240)
     assert alert_service.check_all(alert_db)[0]["triggered"] is True
