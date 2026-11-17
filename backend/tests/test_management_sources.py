@@ -75,6 +75,8 @@ def test_management_deck_negative_cash_flow_and_gaap_separation():
 
 
 def test_sec_fallback_follows_only_exhibits_in_same_filing(monkeypatch):
+    # This test mocks both HTTP boundaries; it must not depend on local SEC settings.
+    monkeypatch.setattr(briefing.settings, "sec_enabled", True)
     class Response:
         def raise_for_status(self): pass
         def json(self):
