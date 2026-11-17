@@ -6,10 +6,10 @@ import api from "@/services/api";
 import { formatCurrency } from "@/utils/format";
 import type { DCFResult, ScenarioResult } from "@/types";
 
-const route = vi.hoisted(() => ({ ticker: "NVDA" }));
+const route = vi.hoisted(() => ({ ticker: "NVDA", marketCurrency: "CNY" }));
 vi.mock("next/navigation", () => ({ useParams: () => ({ ticker: route.ticker }) }));
 vi.mock("@/hooks/useCompany", () => ({
-  useCompany: (ticker: string) => ({ company: { ticker, name: ticker }, market: null, loading: false, error: null }),
+  useCompany: (ticker: string) => ({ company: { ticker, name: ticker }, market: { price: 300, currency: route.marketCurrency, data_available: true, source: { provider: "tencent" }, market_time: new Date().toISOString() }, loading: false, error: null }),
 }));
 vi.mock("@/components/WorkspaceGrid", () => ({ default: ({ children }: { children: ReactNode }) => <div>{children}</div> }));
 vi.mock("@/utils/dcf", () => ({ buildDcfBodyFromDefaults: (ticker: string) => ({ ticker }) }));
@@ -38,6 +38,7 @@ function result(ticker: string, value = 100, upside: number | null = 25, compara
 
 beforeEach(() => {
   route.ticker = "NVDA";
+  route.marketCurrency = "CNY";
   get.mockReset();
   post.mockReset();
 });
@@ -93,9 +94,9 @@ describe("company overview DCF isolation", () => {
   });
 
   it.each([
-    { upside: null, comparable: true },
     { upside: 25, comparable: false },
-  ])("uses model currency and marks noncomparable/missing upside unavailable: %j", async ({ upside, comparable }) => {
+  ])("uses model currency and marks noncomparable upside unavailable: %j", async ({ upside, comparable }) => {
+    route.marketCurrency = "USD";
     get.mockResolvedValue({});
     post.mockResolvedValueOnce(result("NVDA", 300, upside, comparable));
     render(<CompanyPage />);
@@ -113,3 +114,4 @@ describe("company overview DCF isolation", () => {
     expect(screen.queryByText("不可用")).not.toBeInTheDocument();
   });
 });
+

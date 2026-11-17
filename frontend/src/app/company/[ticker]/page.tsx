@@ -8,6 +8,7 @@ import WorkspaceGrid from "@/components/WorkspaceGrid";
 import { useEffect, useState } from "react";
 import { formatCurrency, formatNumber, formatSignedPct } from "@/utils/format";
 import type { DCFResult, DcfDefaultAssumptions } from "@/types";
+import { marketLabels, marketStatus, quoteTime } from "@/utils/market";
 import { buildDcfBodyFromDefaults } from "@/utils/dcf";
 
 export default function CompanyPage() {
@@ -16,7 +17,7 @@ export default function CompanyPage() {
 }
 
 function CompanyWorkspace({ ticker }: { ticker: string }) {
-  const { company, market, loading, error } = useCompany(ticker);
+  const { company, market, marketError, loading, error } = useCompany(ticker);
   const [dcf, setDcf] = useState<DCFResult | null>(null);
   const [calcLoading, setCalcLoading] = useState(true);
 
@@ -44,9 +45,21 @@ function CompanyWorkspace({ ticker }: { ticker: string }) {
     return () => { alive = false; };
   }, [ticker]);
 
-  const baseUpside = dcf?.base?.upside;
-  const upside = dcf?.price_comparison?.data_available !== false
-    && typeof baseUpside === "number" && Number.isFinite(baseUpside) ? baseUpside : null;
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  const status = marketStatus(market, marketError, now);
+  const time = quoteTime(market);
+  const displayMarket = status === "unavailable" ? null : market;
+  const intrinsic = dcf?.base?.intrinsic_per_share;
+  // Compare against exactly the quote displayed here, never a backend upside
+  // computed from a different snapshot. Cross-currency comparisons need FX.
+  const comparable = status === "real" && !!dcf?.currency
+    && dcf.currency === market?.currency;
+  const upside = comparable && typeof intrinsic === "number" && Number.isFinite(intrinsic)
+    ? (intrinsic / market!.price! - 1) * 100 : null;
 
   if (loading) return <div className="text-terminal-muted">加载中...</div>;
   if (error) return <div className="text-red-400">加载失败: {error}</div>;
@@ -85,13 +98,21 @@ function CompanyWorkspace({ ticker }: { ticker: string }) {
           </div>
           <div className="text-right">
             <div className="text-3xl font-bold text-terminal-text">
-              {formatCurrency(market?.price, market?.currency, 2)}
+              {formatCurrency(displayMarket?.price, displayMarket?.currency, 2)}
             </div>
-            <div className="text-xs text-terminal-muted">Market Cap: {formatCurrency(market?.market_cap, market?.currency, 0, true)}</div>
-            <div className="text-xs text-terminal-muted">Enterprise Value: {formatCurrency(market?.ev, market?.currency, 0, true)}</div>
+            <div className="text-xs text-terminal-muted">Market Cap: {formatCurrency(displayMarket?.market_cap, displayMarket?.currency, 0, true)}</div>
+            <div className="text-xs text-terminal-muted">Enterprise Value: {formatCurrency(displayMarket?.ev, displayMarket?.currency, 0, true)}</div>
             <div className="text-xs text-terminal-muted">
-              更新于 {market?.last_updated ? new Date(market.last_updated).toLocaleTimeString() : "—"}
+              <span role="status">{marketLabels[status]}</span>
             </div>
+            <div className="text-xs text-terminal-muted">
+              行情来源：{typeof market?.source?.provider === "string" ? market.source.provider : "未知"}
+            </div>
+            <div className="text-xs text-terminal-muted">
+              报价时间：{time === null ? "未知（不使用请求完成时间）" : new Date(time).toISOString()}
+            </div>
+            <div className="text-xs text-terminal-muted">超过 24 小时的报价仅供参考（含休市期间）</div>
+            {(marketError || market?.warning) && <p role="alert" className="text-xs text-amber-400">{marketError || market?.warning}</p>}
           </div>
         </div>
 
@@ -139,7 +160,7 @@ function CompanyWorkspace({ ticker }: { ticker: string }) {
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-md border border-terminal-border bg-terminal-bg/50 px-4 py-3">
                   <div>
                     <div className="text-xs text-terminal-muted">Current Price</div>
-                    <div className="text-xl font-semibold">{formatCurrency(market?.price, market?.currency)}</div>
+                    <div className="text-xl font-semibold">{formatCurrency(displayMarket?.price, displayMarket?.currency)}</div>
                   </div>
                   <div className="text-right">
                     <div className="text-xs text-terminal-muted">Base Upside / Downside</div>
@@ -150,8 +171,9 @@ function CompanyWorkspace({ ticker }: { ticker: string }) {
                     >
                       {upside === null ? "不可用" : formatSignedPct(upside / 100)}
                     </div>
-                    {dcf.price_comparison?.data_available === false && dcf.price_comparison.reason && (
-                      <p className="mt-1 max-w-xs text-xs text-terminal-muted">{dcf.price_comparison.reason}</p>
+                    {upside === null && <p className="text-xs text-terminal-muted">需有效真实行情及可比较币种</p>}
+                    {dcf.currency !== market?.currency && (
+                      <p className="mt-1 max-w-xs text-xs text-terminal-muted">模型与报价币种不可直接比较</p>
                     )}
                   </div>
                   <div className="text-right">
@@ -185,8 +207,9 @@ function CompanyWorkspace({ ticker }: { ticker: string }) {
             <MetricRow label="EBIT Margin" value={dcf?.metrics?.ebit_margin} pct />
             <MetricRow label="WACC" value={dcf?.metrics?.wacc} pct />
             <MetricRow label="Terminal Growth" value={dcf?.metrics?.terminal_growth} pct />
-            <MetricRow label="FCF Yield" value={dcf?.metrics?.fcff_yield} pct />
-            <MetricRow label="EV/EBITDA" value={dcf?.metrics?.ev_ebitda} />
+            <MetricRow label="FCF Yield" value={undefined} pct />
+            <MetricRow label="EV/EBITDA" value={undefined} />
+            <p className="text-xs text-terminal-muted">FCF Yield / EV/EBITDA 暂不展示：无法核验其计算所用报价的来源与时间。</p>
           </div>
         </div>
       </WorkspaceGrid>
@@ -219,3 +242,4 @@ function MetricRow({ label, value, pct }: { label: string; value?: number; pct?:
     </div>
   );
 }
+
