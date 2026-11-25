@@ -97,6 +97,8 @@ export interface Evaluation {
   /** 为 false 时，增量只包含已定价的腿，缺少 IV 或乘数的腿没有被当成 0。 */
   scenarioIncrementComplete: boolean;
   fees: number;
+  cashInterest: number;
+  explicitSlippage: number;
   slippage: number | null;
   transactionCosts: number | null;
   baselineCash: number | null;
@@ -128,8 +130,10 @@ interface Working {
   quantityRequested: number;
   quantityApplied: number;
   multiplier: number | null;
+  deliverable: number | null;
   multiplierSource: string;
   multiplierNote: string;
+  deliveryNote: string;
   fill: number | null;
   fee: number;
   brokerMark: number | null;
@@ -190,6 +194,25 @@ function optionFromNew(leg: NewLeg): OptionPosition | null {
   };
 }
 
+function settlementPackage(working: Working, note: string): { shares: number; cash: number; note: string } {
+  const quote = working.multiplier ?? 0;
+  const deliver = working.deliverable ?? quote;
+  const shares = working.right === "call" ? working.quantityApplied * deliver : -working.quantityApplied * deliver;
+  const cash = working.right === "call" ? -working.strike! * shares : working.strike! * -shares;
+  const limit = working.deliverable == null
+    ? "可交付股数未单列，交割暂按报价乘数，这是假设，不是标准合约。"
+    : working.deliverable !== quote
+      ? "非标准交付：权利金按报价乘数，交割按可交付股数。不是调整合约的官方估值。"
+      : "";
+  return { shares, cash, note: `${note}${limit}` };
+}
+
+function deliverableOf(explicit: number | null | undefined, extra: Record<string, unknown> | undefined): number | null {
+  if (explicit != null && explicit > 0) return explicit;
+  const raw = extra?.deliverable;
+  return typeof raw === "number" && Number.isFinite(raw) && raw > 0 ? raw : null;
+}
+
 function pushWorking(list: Working[], working: Working) {
   list.push(working);
 }
@@ -231,8 +254,10 @@ function buildWorkings(snapshot: ImportedSnapshot, book: PlannedBook | null, err
       quantityRequested: requested,
       quantityApplied: applied,
       multiplier: multiplier.value,
+      deliverable: deliverableOf(edit?.deliverableOverride, position.extra),
       multiplierSource: multiplier.source,
       multiplierNote: multiplier.note,
+      deliveryNote: "",
       fill: requested === position.quantity ? null : fill,
       fee: applied === position.quantity ? 0 : fee,
       brokerMark: position.mark,
@@ -288,8 +313,10 @@ function buildWorkings(snapshot: ImportedSnapshot, book: PlannedBook | null, err
       quantityRequested: leg.quantity,
       quantityApplied: applied,
       multiplier,
+      deliverable: leg.deliverable ?? null,
       multiplierSource: leg.kind === "option" ? (multiplier == null ? "missing" : "user") : "user",
-      multiplierNote: leg.kind === "option" ? (multiplier == null ? "乘数缺失。不会默认写成 100。" : "用户输入") : "正股按股数",
+      multiplierNote: leg.kind === "option" ? (multiplier == null ? "乘数缺失。不会默认写成 100。" : "用户输入的报价乘数") : "正股按股数",
+      deliveryNote: "",
       fill: leg.fillPrice,
       fee: applied === 0 ? 0 : leg.fee,
       brokerMark: null,
@@ -483,13 +510,7 @@ export function evaluate(snapshot: ImportedSnapshot, book: PlannedBook | null, p
       const expiryMs = optionExpiryInstant(working.expiry);
       const expirySpot = explicit ?? (expiryMs != null && base != null && target != null ? linearPriceAt(expiryMs, start, base, end, target) : null);
       if (stressed) {
-        const shares = working.right === "call" ? working.quantityApplied * working.multiplier : -working.quantityApplied * working.multiplier;
-        const cash = working.right === "call" ? -working.strike * working.quantityApplied * working.multiplier : working.strike * working.quantityApplied * working.multiplier;
-        settlements.set(working.id, {
-          shares,
-          cash,
-          note: "压力事件：按行权价强制结算该空头腿。这不是指派概率，也不会自动行权其他腿。",
-        });
+        settlements.set(working.id, settlementPackage(working, "压力事件：按行权价强制结算该空头腿。这不是指派概率，也不会自动行权其他腿。"));
         continue;
       }
       if (expirySpot == null) {
@@ -501,13 +522,7 @@ export function evaluate(snapshot: ImportedSnapshot, book: PlannedBook | null, p
         settlements.set(working.id, { shares: 0, cash: 0, note: `到期价 ${expirySpot.toFixed(4)}，虚值到期，结算为现金 0、股票 0。` });
         continue;
       }
-      const shares = working.right === "call" ? working.quantityApplied * working.multiplier : -working.quantityApplied * working.multiplier;
-      const cash = working.right === "call" ? -working.strike * working.quantityApplied * working.multiplier : working.strike * working.quantityApplied * working.multiplier;
-      settlements.set(working.id, {
-        shares,
-        cash,
-        note: `美东到期时点结算，到期价 ${expirySpot.toFixed(4)}，内在价值 ${intrinsic.toFixed(4)}。交割进入股票和现金。`,
-      });
+      settlements.set(working.id, settlementPackage(working, `美东到期时点结算，到期价 ${expirySpot.toFixed(4)}，内在价值 ${intrinsic.toFixed(4)}。交割进入股票和现金。`));
     }
   }
 
@@ -639,12 +654,13 @@ export function evaluate(snapshot: ImportedSnapshot, book: PlannedBook | null, p
         if (leg.kind === "option" && leg.quantityApplied < 0 && leg.multiplier == null) obligationComplete = false;
         continue;
       }
+      const deliver = workings.find((item) => item.id === leg.id)?.deliverable ?? leg.multiplier;
       const contracts = -leg.quantityApplied;
       if (leg.right === "put") {
-        shortPutShares += contracts * leg.multiplier;
-        shortPutObligation += contracts * leg.multiplier * leg.strike;
+        shortPutShares += contracts * deliver;
+        shortPutObligation += contracts * deliver * leg.strike;
       }
-      if (leg.right === "call") shortCallDeliver += contracts * leg.multiplier;
+      if (leg.right === "call") shortCallDeliver += contracts * deliver;
     }
     let delta = sharesFinal;
     let gamma = 0;
@@ -705,8 +721,14 @@ export function evaluate(snapshot: ImportedSnapshot, book: PlannedBook | null, p
   }
   const fees = trades.reduce((sum, trade) => sum + (trade.applied ? trade.fee : 0), 0);
   const tradeCash = trades.reduce((sum, trade) => sum + trade.cashflow, 0);
+  const explicitSlippage = (plan.slippagePerShare ?? 0) * trades.reduce((sum, trade) => {
+    if (!trade.applied || trade.multiplier == null) return sum;
+    return sum + Math.abs(trade.quantityAfter - trade.quantityBefore) * trade.multiplier;
+  }, 0);
   const baselineCash = snapshot.account.cash;
-  const simulatedCash = baselineCash == null ? null : baselineCash + tradeCash + settlementCash;
+  const horizon = start != null && end != null ? Math.max(0, yearFractionMs(start, end)) : 0;
+  const cashInterest = baselineCash != null && plan.cashRate != null ? baselineCash * plan.cashRate * horizon : 0;
+  const simulatedCash = baselineCash == null ? null : baselineCash + tradeCash + settlementCash + cashInterest - explicitSlippage;
   const scenarioIncrement = zeroShock ? 0 : increment;
   return {
     zeroShock,
@@ -722,8 +744,10 @@ export function evaluate(snapshot: ImportedSnapshot, book: PlannedBook | null, p
     scenarioIncrement,
     scenarioIncrementComplete: zeroShock || incrementComplete,
     fees,
+    cashInterest,
+    explicitSlippage,
     slippage: slippageComplete ? slippage : null,
-    transactionCosts: slippageComplete ? fees + slippage : null,
+    transactionCosts: slippageComplete ? fees + slippage + explicitSlippage : null,
     baselineCash,
     tradeCash,
     simulatedCash,

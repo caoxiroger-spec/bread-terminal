@@ -54,8 +54,9 @@ export function usePortfolio() {
     }
     setSnapshot(result.value);
     setError(null);
-    setNotice(result.value.warnings.length
-      ? `原始导入快照已替换。${result.value.warnings.join(" ")}`
+    const warnings = result.value.warnings ?? [];
+    setNotice(warnings.length
+      ? `原始导入快照已替换。${warnings.join(" ")}`
       : "原始导入快照已替换。规划组合和已保存方案没有被这次导入覆盖。");
     return true;
   }, [repo]);

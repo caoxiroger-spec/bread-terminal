@@ -115,7 +115,7 @@ describe("lossless snapshot import", () => {
       expect(option.quoteTime).toBeNull();
     }
     expect(bond?.kind).toBe("unrecognized");
-    expect(stored?.warnings.join(" ")).toContain("bond");
+    expect((stored?.warnings ?? []).join(" ")).toContain("bond");
     const other = createMemoryRepository();
     const again = await importSnapshotText(other, exportSnapshot(stored!));
     expect(again.ok).toBe(true);

@@ -59,6 +59,17 @@ describe("snapshot validation", () => {
     expect(option.extra?.leverageMultiple).toBe(3);
     expect(option.multiplier).toBeNull();
     expect(option.multiplierSource).toBeNull();
+    const leverageFile = JSON.stringify({
+      schemaVersion: 1, recordType: "broker-snapshot", id: "synthetic-leverage",
+      account: { capturedAt: null, source: "synthetic-file", currency: "USD", netLiquidation: 10, cash: 4, leverage: "0.9" },
+      positions: [],
+    });
+    const parsed = validateSnapshotJson(leverageFile);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+    expect(parsed.value.account.leverage).toBe(0.9);
+    expect(parsed.value.account.numberLiterals?.leverage).toBe("0.9");
+    expect(parsed.value.rawPayload).toContain("\"leverage\":\"0.9\"");
     expect(viewMultiplier(option, null).value).not.toBe(100);
   });
 });

@@ -141,9 +141,10 @@ export default function PortfolioView() {
         <article className="pf-card"><span>初始保证金</span><strong>{showLiteral(snapshot, "account.initialMargin", snapshot.account.initialMargin)}</strong></article>
         <article className="pf-card"><span>维持保证金</span><strong>{showLiteral(snapshot, "account.maintenanceMargin", snapshot.account.maintenanceMargin)}</strong></article>
         <article className="pf-card"><span>股息</span><strong>{showLiteral(snapshot, "account.dividends", snapshot.account.dividends)}</strong></article>
-        <article className="pf-card"><span>账户杠杆读数</span><strong>{showLiteral(snapshot, "account.leverage", snapshot.account.leverage)}</strong><small>不参与 ETF 价格换算</small></article>
+        <article className="pf-card"><span>账户杠杆读数</span><strong>{snapshot.account.numberLiterals?.leverage ?? snapshot.account.unparsed?.leverage ?? (snapshot.account.leverage ?? "未知")}</strong><small>不参与 ETF 价格换算</small></article>
       </section>
-      {snapshot.warnings.length > 0 && <div className="pf-alert" role="alert">{snapshot.warnings.join("；")}</div>}
+      {(snapshot.warnings ?? []).length > 0 && <div className="pf-alert" role="alert">{(snapshot.warnings ?? []).join("；")}</div>}
+      {snapshot.migrationNote && <p className="pf-note">{snapshot.migrationNote}</p>}
       {Object.keys(snapshot.account.extra ?? {}).length > 0 && <section className="pf-panel"><h2>账户原始字段</h2><ul>{Object.entries(snapshot.account.extra ?? {}).map(([key, value]) => <li key={key}>{key}：{JSON.stringify(value)}</li>)}</ul></section>}
       <div className="pf-filters">
         <input aria-label="搜索持仓" value={query} placeholder="搜索标的" onChange={(event) => setQuery(event.target.value)} />

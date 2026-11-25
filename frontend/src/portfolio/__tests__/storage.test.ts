@@ -52,10 +52,10 @@ describe("three local stores", () => {
   it("reimports only the snapshot and can round-trip a bundle", async () => {
     const repo = createMemoryRepository();
     const first = syntheticSnapshot();
-    await importSnapshotText(repo, first.rawPayload);
+    await importSnapshotText(repo, first.rawPayload ?? "");
     const book = emptyBook(first.id, "plan-a");
     await repo.writeBook(book);
-    const broker = JSON.parse(first.rawPayload) as { id: string; account: { cash: number } };
+    const broker = JSON.parse(first.rawPayload ?? "{}") as { id: string; account: { cash: number } };
     broker.id = "synthetic-snapshot-2";
     broker.account.cash = 10;
     const again = await importSnapshotText(repo, JSON.stringify(broker));

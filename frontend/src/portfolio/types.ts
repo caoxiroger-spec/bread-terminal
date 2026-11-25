@@ -36,6 +36,8 @@ export interface AccountSnapshot {
   leverage?: number | null;
   /** 快照里其余账户字段，原样保留。 */
   extra?: Record<string, JsonValue>;
+  /** 账户字段里无法换成数字的原文。 */
+  unparsed?: Record<string, string>;
   /** 数字字段的原始 JSON 写法。 */
   numberLiterals?: Record<string, string>;
 }
@@ -106,11 +108,20 @@ export interface ImportedSnapshot {
   schemaVersion: SchemaVersion;
   recordType: "broker-snapshot";
   id: string;
-  /** 导入文件原文。导出快照时原样返回。 */
-  rawPayload: string;
+  /**
+   * 新导入的原文。旧版本没有保存原文时为 null。
+   * null 不是重建出的原文，不能当成逐字恢复。
+   */
+  rawPayload: string | null;
+  /** false 表示原始文本不可追溯。 */
+  rawPayloadTraceable?: boolean;
+  /** 旧数据迁移说明。有原文的新导入不使用它冒充原文。 */
+  migrationNote?: string;
+  /** 无法解析成数字、但仍要保留的原文字段。 */
+  unparsed?: Record<string, string>;
   account: AccountSnapshot;
   positions: Position[];
-  warnings: string[];
+  warnings?: string[];
 }
 
 export interface BookEdit {
@@ -119,7 +130,10 @@ export interface BookEdit {
   /** 模拟成交价。为空表示这笔调仓还不能执行。 */
   fillPrice: number | null;
   fee: number;
+  /** 报价乘数。权利金现金按它计算，不代表可交付股数。 */
   multiplierOverride: number | null;
+  /** 每张合约可交付股数。空着表示快照没有单列。 */
+  deliverableOverride?: number | null;
 }
 
 export interface NewLeg {
@@ -134,7 +148,10 @@ export interface NewLeg {
   right: OptionRight | null;
   strike: number | null;
   expiry: string | null;
+  /** 报价乘数。 */
   multiplier: number | null;
+  /** 每张合约可交付股数，独立于报价乘数。 */
+  deliverable?: number | null;
   iv: number | null;
 }
 
@@ -196,6 +213,10 @@ export interface ScenarioPlan {
   scenarioTime: string;
   /** 连续无风险利率，属于假设。 */
   rate: number;
+  /** 现金余额的年化利率假设。空着表示未设置，不当成市场利率。 */
+  cashRate?: number | null;
+  /** 每股滑点假设。空着表示未设置。 */
+  slippagePerShare?: number | null;
   underlyings: UnderlyingAssumption[];
   legIv: LegIvAssumption[];
   stress: StressAssignment[];

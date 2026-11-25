@@ -13,6 +13,7 @@ export type PresetId =
   | "months-1"
   | "months-2"
   | "months-6"
+  | "months-12"
   | "iv-down"
   | "iv-up";
 
@@ -27,8 +28,9 @@ export const PRESETS: Array<{ id: PresetId; label: string }> = [
   { id: "months-1", label: "1 个月" },
   { id: "months-2", label: "2 个月" },
   { id: "months-6", label: "6 个月" },
-  { id: "iv-down", label: "IV 收缩" },
-  { id: "iv-up", label: "IV 扩张" },
+  { id: "months-12", label: "12 个月" },
+  { id: "iv-down", label: "IV -5点" },
+  { id: "iv-up", label: "IV +5点" },
 ];
 
 function priceOf(preset: PresetId): number | null {
@@ -45,6 +47,7 @@ function monthsOf(preset: PresetId): number | null {
   if (preset === "months-1") return 1;
   if (preset === "months-2") return 2;
   if (preset === "months-6") return 6;
+  if (preset === "months-12") return 12;
   return null;
 }
 
@@ -83,7 +86,7 @@ export function applyPreset(plan: ScenarioPlan, preset: PresetId, snapshot: Impo
     notes.push(`情景日改为模型基准日之后 ${months} 个月，时钟仍是美东 ${next.scenarioTime}。`);
     return { plan: next, notes };
   }
-  const factor = preset === "iv-down" ? 0.8 : 1.25;
+  const points = preset === "iv-down" ? -0.05 : 0.05;
   const start = parseEastern(next.baselineDate, next.baselineTime);
   next.legIv = next.legIv.filter((item) => item.source !== "manual_assumption");
   for (const position of snapshot.positions) {
@@ -104,12 +107,13 @@ export function applyPreset(plan: ScenarioPlan, preset: PresetId, snapshot: Impo
       notes.push(`${position.symbol} ${position.expiry} 的 IV 缺失，预设不虚构波动率。`);
       continue;
     }
-    next.legIv.push({
-      positionId: position.id,
-      iv: resolved.iv * factor,
-      source: "manual_assumption",
-    });
+    const iv = resolved.iv + points;
+    if (iv <= 0) {
+      notes.push(`${position.symbol} ${position.expiry} 下调后 IV 不是正数，这条没有写入。`);
+      continue;
+    }
+    next.legIv.push({ positionId: position.id, iv, source: "manual_assumption" });
   }
-  notes.push(factor < 1 ? "IV 收缩为当前可用 IV 的 80%，并标成手动假设。" : "IV 扩张为当前可用 IV 的 125%，并标成手动假设。");
+  notes.push(points < 0 ? "IV 下调 5 个百分点，并标成手动假设。" : "IV 上调 5 个百分点，并标成手动假设。");
   return { plan: next, notes };
 }

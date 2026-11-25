@@ -32,14 +32,42 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-function nullableNumber(value: unknown, label: string, errors: string[]): number | null {
-  if (value == null) return null;
-  const number = asFinite(value);
-  if (number == null) {
-    errors.push(`${label} 必须是有限数字或空值`);
+function numericString(value: string): number | null {
+  const trimmed = value.trim();
+  if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
+function nullableNumber(
+  value: unknown,
+  label: string,
+  errors: string[],
+  warnings: string[] = [],
+  literals?: Record<string, string>,
+  field?: string,
+  unparsed?: Record<string, string>,
+): number | null {
+  if (value == null || value === "") return null;
+  if (typeof value === "number") {
+    if (!Number.isFinite(value)) {
+      errors.push(`${label} 必须是有限数字、数字字符串或空值`);
+      return null;
+    }
+    return value;
+  }
+  if (typeof value === "string") {
+    const parsed = numericString(value);
+    if (parsed != null) {
+      if (literals && field) literals[field] = value;
+      return parsed;
+    }
+    if (unparsed && field) unparsed[field] = value;
+    warnings.push(`${label} 原文 ${JSON.stringify(value)} 不是数字，已保留，没有改成 0，也没有丢弃。`);
     return null;
   }
-  return number;
+  errors.push(`${label} 必须是有限数字、数字字符串或空值`);
+  return null;
 }
 
 function exactString(value: unknown, label: string, errors: string[]): string {
@@ -100,7 +128,7 @@ function extraFields(raw: Record<string, JsonValue>, known: readonly string[]): 
   return extra;
 }
 
-function readAccount(raw: JsonValue | undefined, literals: Record<string, string>, errors: string[]): AccountSnapshot {
+function readAccount(raw: JsonValue | undefined, literals: Record<string, string>, errors: string[], warnings: string[]): AccountSnapshot {
   const record = jsonRecord(raw);
   if (!record) {
     errors.push("账户摘要缺失");
@@ -108,27 +136,31 @@ function readAccount(raw: JsonValue | undefined, literals: Record<string, string
       capturedAt: null, source: "", currency: "", netLiquidation: null, cash: null, buyingPower: null,
       availableFunds: null, excessLiquidity: null, margin: null, equityWithLoanValue: null,
       grossPositionValue: null, initialMargin: null, maintenanceMargin: null, dividends: null,
-      leverage: null, extra: {}, numberLiterals: {},
+      leverage: null, extra: {}, numberLiterals: {}, unparsed: {},
     };
   }
+  const numberLiterals = literalsUnder(literals, "account");
+  const unparsed: Record<string, string> = {};
+  const num = (field: string, label: string) => nullableNumber(record[field], label, errors, warnings, numberLiterals, field, unparsed);
   return {
     capturedAt: nullableString(record.capturedAt, "读取时间", errors),
     source: exactString(record.source, "来源", errors),
     currency: exactString(record.currency, "币种", errors),
-    netLiquidation: nullableNumber(record.netLiquidation, "账户净值", errors),
-    cash: nullableNumber(record.cash, "现金余额", errors),
-    buyingPower: nullableNumber(record.buyingPower, "购买力", errors),
-    availableFunds: nullableNumber(record.availableFunds, "可用资金", errors),
-    excessLiquidity: nullableNumber(record.excessLiquidity, "剩余流动性", errors),
-    margin: nullableNumber(record.margin, "保证金快照", errors),
-    equityWithLoanValue: nullableNumber(record.equityWithLoanValue, "含贷款权益", errors),
-    grossPositionValue: nullableNumber(record.grossPositionValue, "持仓总市值", errors),
-    initialMargin: nullableNumber(record.initialMargin, "初始保证金", errors),
-    maintenanceMargin: nullableNumber(record.maintenanceMargin, "维持保证金", errors),
-    dividends: nullableNumber(record.dividends, "股息", errors),
-    leverage: nullableNumber(record.leverage, "账户杠杆读数", errors),
+    netLiquidation: num("netLiquidation", "账户净值"),
+    cash: num("cash", "现金余额"),
+    buyingPower: num("buyingPower", "购买力"),
+    availableFunds: num("availableFunds", "可用资金"),
+    excessLiquidity: num("excessLiquidity", "剩余流动性"),
+    margin: num("margin", "保证金快照"),
+    equityWithLoanValue: num("equityWithLoanValue", "含贷款权益"),
+    grossPositionValue: num("grossPositionValue", "持仓总市值"),
+    initialMargin: num("initialMargin", "初始保证金"),
+    maintenanceMargin: num("maintenanceMargin", "维持保证金"),
+    dividends: num("dividends", "股息"),
+    leverage: num("leverage", "账户杠杆读数"),
     extra: extraFields(record, ACCOUNT_FIELDS),
-    numberLiterals: literalsUnder(literals, "account"),
+    numberLiterals,
+    unparsed,
   };
 }
 
@@ -236,7 +268,7 @@ export function validateSnapshot(input: unknown, rawText?: string): Validation<I
   if (root.schemaVersion !== PORTFOLIO_SCHEMA_VERSION) errors.push("不支持的 schemaVersion");
   if (root.recordType !== "broker-snapshot") errors.push("这不是持仓快照文件");
   const id = exactString(root.id, "快照编号", errors);
-  const account = readAccount(root.account, parsed.literals, errors);
+  const account = readAccount(root.account, parsed.literals, errors, warnings);
   const positions: Position[] = [];
   if (!Array.isArray(root.positions)) errors.push("持仓列表缺失");
   else {
@@ -273,6 +305,7 @@ function readEdit(raw: unknown, index: number, errors: string[]): BookEdit | nul
     fillPrice: nullableNumber(raw.fillPrice, `调仓 #${index + 1} 成交价`, errors),
     fee: fee ?? 0,
     multiplierOverride: override,
+    deliverableOverride: nullableNumber(raw.deliverableOverride, `调仓 #${index + 1} 可交付股数`, errors),
   };
 }
 
@@ -308,6 +341,7 @@ function readNewLeg(raw: unknown, index: number, errors: string[]): NewLeg | nul
     strike: nullableNumber(raw.strike, `新腿 #${index + 1} 行权价`, errors),
     expiry,
     multiplier,
+    deliverable: nullableNumber(raw.deliverable, `新腿 #${index + 1} 可交付股数`, errors),
     iv: nullableNumber(raw.iv, `新腿 #${index + 1} IV`, errors),
   };
 }
