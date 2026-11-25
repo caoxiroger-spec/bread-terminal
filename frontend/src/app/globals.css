@@ -456,3 +456,48 @@ html[data-density="comfortable"] table th {
   padding-top: 0.7rem !important;
   padding-bottom: 0.7rem !important;
 }
+
+.pf-page { display: flex; flex-direction: column; gap: 14px; }
+.pf-banner, .pf-note, .pf-card, .pf-panel {
+  background: #11161f; border: 1px solid #1e2633; border-radius: 8px;
+}
+.pf-banner { padding: 12px 14px; display: flex; justify-content: space-between; gap: 12px; align-items: flex-start; }
+.pf-banner h1 { margin: 0 0 4px; font-size: 18px; }
+.pf-banner p, .pf-note { margin: 0; color: #8b98a5; font-size: 12px; line-height: 1.5; }
+.pf-kicker { color: #f5b544; font-size: 11px; font-weight: 700; letter-spacing: 0.04em; }
+.pf-actions, .pf-presets, .pf-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pf-actions button, .pf-actions a, .pf-actions label, .pf-presets button, .pf-inline button, .pf-add button {
+  border: 1px solid #1e2633; background: #161d28; color: #e6edf3; border-radius: 6px;
+  padding: 6px 10px; font-size: 12px; text-decoration: none; cursor: pointer;
+}
+.pf-actions a.primary, .pf-actions button.primary, .pf-add button { background: #1648a7; border-color: #1648a7; }
+.pf-cards { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+.pf-card { padding: 10px 12px; }
+.pf-card span { display: block; color: #8b98a5; font-size: 11px; }
+.pf-card strong { display: block; margin-top: 4px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.pf-card small { display: block; margin-top: 4px; color: #8b98a5; font-size: 10px; line-height: 1.4; }
+.pf-filters input, .pf-filters select, .pf-inline input, .pf-inline select, .pf-add input, .pf-add select {
+  background: #0d1a27; color: #e6edf3; border: 1px solid #1d3143; border-radius: 5px; padding: 6px 8px; font-size: 12px;
+}
+.pf-panel { padding: 12px; overflow: hidden; }
+.pf-panel h2 { margin: 0 0 8px; font-size: 13px; }
+.pf-table-wrap { overflow-x: auto; }
+.pf-table { width: 100%; min-width: 1080px; border-collapse: collapse; font-size: 12px; }
+.pf-table th { text-align: left; color: #8b98a5; font-weight: 600; padding: 6px; border-bottom: 1px solid #1e2633; white-space: nowrap; }
+.pf-table td { padding: 6px; border-bottom: 1px solid #18222e; vertical-align: top; white-space: nowrap; }
+.pf-table td:first-child { white-space: normal; min-width: 220px; }
+.pf-table tr.group td { background: #0d1a27; color: #9eb0c1; font-weight: 700; }
+.pf-pos { color: #39d98a; } .pf-neg { color: #ff6b6b; }
+.pf-split { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(280px, 0.8fr); gap: 12px; }
+.pf-stack { display: flex; flex-direction: column; gap: 8px; }
+.pf-inline { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; }
+.pf-inline label, .pf-add label { display: flex; flex-direction: column; gap: 4px; color: #8b98a5; font-size: 11px; }
+.pf-add { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; align-items: end; }
+.pf-alert { padding: 8px 10px; border-radius: 6px; background: #2a1c16; color: #ffb4a2; font-size: 12px; }
+.pf-grid { width: 100%; border-collapse: collapse; font-size: 11px; }
+.pf-grid td, .pf-grid th { border: 1px solid #1e2633; padding: 4px 6px; text-align: right; }
+@media (max-width: 900px) {
+  .pf-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .pf-split, .pf-add { grid-template-columns: 1fr; }
+  .pf-banner { flex-direction: column; }
+}
