@@ -12,7 +12,7 @@ describe("three local stores", () => {
     const repo = createMemoryRepository();
     const snapshot = syntheticSnapshot();
     await repo.writeSnapshot(snapshot);
-    await repo.writePlanned({ ...emptyBook(snapshot.id), edits: [{ positionId: "eq-alpha", quantity: 0, fillPrice: 4, fee: 1, multiplierOverride: null }] });
+    await repo.writeBook({ ...emptyBook(snapshot.id, "plan-a"), edits: [{ positionId: "eq-alpha", quantity: 0, fillPrice: 4, fee: 1, multiplierOverride: null }] });
     await repo.writePlan({
       schemaVersion: 1,
       id: "plan-a",
@@ -31,7 +31,7 @@ describe("three local stores", () => {
     });
     const stored = await repo.readSnapshot();
     expect(stored).toEqual(snapshot);
-    expect((await repo.readPlanned())?.edits).toHaveLength(1);
+    expect((await repo.readBook("plan-a"))?.edits).toHaveLength(1);
     expect(await repo.readPlans()).toHaveLength(1);
   });
 
@@ -39,29 +39,31 @@ describe("three local stores", () => {
     const repo = createMemoryRepository();
     const snapshot = syntheticSnapshot();
     await repo.writeSnapshot(snapshot);
-    await repo.writePlanned(emptyBook(snapshot.id));
+    await repo.writeBook(emptyBook(snapshot.id));
     const failed = await importSnapshotText(repo, "{");
     expect(failed.ok).toBe(false);
     expect(await repo.readSnapshot()).toEqual(snapshot);
     const wrong = await importSnapshotText(repo, JSON.stringify({ schemaVersion: 2, recordType: "broker-snapshot" }));
     expect(wrong.ok).toBe(false);
     expect(await repo.readSnapshot()).toEqual(snapshot);
-    expect(await repo.readPlanned()).toEqual(emptyBook(snapshot.id));
+    expect(await repo.readBook("plan-test")).toEqual(emptyBook(snapshot.id));
   });
 
   it("reimports only the snapshot and can round-trip a bundle", async () => {
     const repo = createMemoryRepository();
     const first = syntheticSnapshot();
-    await importSnapshotText(repo, JSON.stringify(first));
+    await importSnapshotText(repo, first.rawPayload);
     const book = emptyBook(first.id, "plan-a");
-    await repo.writePlanned(book);
-    const replacement: ImportedSnapshot = { ...syntheticSnapshot(), id: "synthetic-snapshot-2", account: { ...first.account, cash: 10 } };
-    const again = await importSnapshotText(repo, JSON.stringify(replacement));
+    await repo.writeBook(book);
+    const broker = JSON.parse(first.rawPayload) as { id: string; account: { cash: number } };
+    broker.id = "synthetic-snapshot-2";
+    broker.account.cash = 10;
+    const again = await importSnapshotText(repo, JSON.stringify(broker));
     expect(again.ok).toBe(true);
     expect((await repo.readSnapshot())?.id).toBe("synthetic-snapshot-2");
     expect((await repo.readSnapshot())?.account.cash).toBe(10);
-    expect(await repo.readPlanned()).toEqual(book);
-    const bundleText = exportBundle(replacement, book, []);
+    expect(await repo.readBook("plan-a")).toEqual(book);
+    const bundleText = exportBundle((await repo.readSnapshot()) ?? first, [book], [], "plan-a");
     const other = createMemoryRepository();
     await other.writeSnapshot(first);
     const badBundle = await importBundleText(other, bundleText.slice(0, 12));
@@ -70,7 +72,7 @@ describe("three local stores", () => {
     const loaded = await importBundleText(other, bundleText);
     expect(loaded.ok).toBe(true);
     expect((await other.readSnapshot())?.account.cash).toBe(10);
-    expect(await other.readPlanned()).toEqual(book);
+    expect(await other.readBook("plan-a")).toEqual(book);
   });
 
   it("opens three independent IndexedDB stores", async () => {
@@ -147,7 +149,7 @@ describe("three local stores", () => {
     const repo = createIndexedDbRepository();
     const snapshot = syntheticSnapshot();
     await repo.writeSnapshot(snapshot);
-    await repo.writePlanned(emptyBook(snapshot.id));
+    await repo.writeBook(emptyBook(snapshot.id));
     expect(created).toEqual([STORE_SNAPSHOT, STORE_PLANNED, STORE_PLANS]);
     expect(await repo.readSnapshot()).toEqual(snapshot);
     await repo.clearAll();

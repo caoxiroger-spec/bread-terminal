@@ -2,12 +2,13 @@ import { easternParts } from "./eastern";
 import { newId } from "./money";
 import type { ImportedSnapshot, PlannedBook, ScenarioPlan } from "./types";
 import { PORTFOLIO_SCHEMA_VERSION } from "./types";
+import { validateSnapshotJson } from "./validate";
 
 /**
  * 教学用合成快照。标的、数量和金额都是虚构的，不是任何券商账户。
  * 报价时间与读取时间故意不同；其中一笔报价时间保持未知。
  */
-export function syntheticSnapshot(): ImportedSnapshot {
+function syntheticDraft(): Record<string, unknown> {
   const quote = "2026-01-15T20:00:00.000Z";
   return {
     schemaVersion: PORTFOLIO_SCHEMA_VERSION,
@@ -23,6 +24,12 @@ export function syntheticSnapshot(): ImportedSnapshot {
       availableFunds: 9000,
       excessLiquidity: 7000,
       margin: 3000,
+      equityWithLoanValue: 46500,
+      grossPositionValue: 4849,
+      initialMargin: 1200,
+      maintenanceMargin: 900,
+      dividends: 0,
+      leverage: 1.1,
     },
     positions: [
       {
@@ -37,6 +44,7 @@ export function syntheticSnapshot(): ImportedSnapshot {
         mark: 40,
         marketValue: 4000,
         unrealizedPnl: 1000,
+        dailyPnl: 1.25,
         quoteTime: quote,
       },
       {
@@ -218,6 +226,12 @@ export function syntheticSnapshot(): ImportedSnapshot {
   };
 }
 
+export function syntheticSnapshot(): ImportedSnapshot {
+  const result = validateSnapshotJson(JSON.stringify(syntheticDraft()));
+  if (!result.ok) throw new Error(result.errors.join("\n"));
+  return result.value;
+}
+
 export function createPlan(snapshot: ImportedSnapshot, name = "方案 1"): ScenarioPlan {
   const captured = snapshot.account.capturedAt ? Date.parse(snapshot.account.capturedAt) : Number.NaN;
   const parts = Number.isFinite(captured) ? easternParts(captured) : null;
@@ -247,6 +261,6 @@ export function createPlan(snapshot: ImportedSnapshot, name = "方案 1"): Scena
   };
 }
 
-export function emptyBook(snapshotId: string, activePlanId: string | null = null): PlannedBook {
-  return { schemaVersion: PORTFOLIO_SCHEMA_VERSION, snapshotId, activePlanId, edits: [], newLegs: [] };
+export function emptyBook(snapshotId: string, planId = "plan-test"): PlannedBook {
+  return { schemaVersion: PORTFOLIO_SCHEMA_VERSION, planId, snapshotId, edits: [], newLegs: [], trades: [] };
 }

@@ -1,3 +1,4 @@
+import { emptyBook } from "../synthetic";
 import type { ImportedSnapshot, PlannedBook, ScenarioPlan } from "../types";
 import { evaluate } from "./evaluate";
 import { baselineIv } from "./iv";
@@ -45,13 +46,7 @@ const SHOCKS = [-0.3, -0.2, -0.1, 0, 0.1, 0.2, 0.3];
 /** 聚焦标的的价格切片。其他标的保持方案里已经设置的假设。这不是路径比较。 */
 export function spotCurve(snapshot: ImportedSnapshot, book: PlannedBook | null, plan: ScenarioPlan, symbol: string): CurvePoint[] {
   const spot = baselineSpot(snapshot, plan, symbol);
-  const untouched: PlannedBook = {
-    schemaVersion: 1,
-    snapshotId: snapshot.id,
-    activePlanId: plan.id,
-    edits: [],
-    newLegs: [],
-  };
+  const untouched: PlannedBook = emptyBook(snapshot.id, `${plan.id}-baseline`);
   return SHOCKS.map((shock) => {
     if (spot == null) return { shock, spot: null, baselinePnl: null, adjustedPnl: null };
     const target = spot * (1 + shock);

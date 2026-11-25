@@ -54,7 +54,11 @@ describe("snapshot validation", () => {
     expect(option.multiplier).toBeNull();
     expect(option.quoteTime).toBeNull();
     expect(viewMultiplier(option, null)).toMatchObject({ value: 25, source: "inferred_from_market_value" });
-    expect(JSON.stringify(result.value)).not.toContain("leverageMultiple");
+    expect(result.value.rawPayload).toContain("leverageMultiple");
+    expect(result.value.account.extra?.leverageMultiple).toBe(3);
+    expect(option.extra?.leverageMultiple).toBe(3);
+    expect(option.multiplier).toBeNull();
+    expect(option.multiplierSource).toBeNull();
     expect(viewMultiplier(option, null).value).not.toBe(100);
   });
 });

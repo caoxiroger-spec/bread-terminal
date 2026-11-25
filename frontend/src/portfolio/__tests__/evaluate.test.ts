@@ -12,6 +12,8 @@ function snapshot(positions: ImportedSnapshot["positions"], account: Partial<Imp
     schemaVersion: 1,
     recordType: "broker-snapshot",
     id: "synthetic-case",
+    rawPayload: "",
+    warnings: [],
     account: {
       capturedAt: "2026-01-15T21:00:00.000Z",
       source: "synthetic-file",

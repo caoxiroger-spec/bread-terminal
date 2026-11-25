@@ -1,6 +1,8 @@
 import { isEasternTime, isIsoDate } from "./eastern";
+import { parsePreserving } from "./jsonPreserve";
 import { asFinite } from "./money";
 import type {
+  JsonValue,
   AccountSnapshot,
   BookEdit,
   EquityPosition,
@@ -40,6 +42,14 @@ function nullableNumber(value: unknown, label: string, errors: string[]): number
   return number;
 }
 
+function exactString(value: unknown, label: string, errors: string[]): string {
+  if (typeof value !== "string" || value.trim() === "") {
+    errors.push(`${label} 不能为空`);
+    return "";
+  }
+  return value;
+}
+
 function requiredString(value: unknown, label: string, errors: string[]): string {
   if (typeof value !== "string" || value.trim() === "") {
     errors.push(`${label} 不能为空`);
@@ -63,114 +73,176 @@ function ivSource(value: unknown, label: string, errors: string[]): IvSource {
   return "unavailable";
 }
 
-function readAccount(raw: unknown, errors: string[]): AccountSnapshot {
-  if (!isRecord(raw)) {
+const ACCOUNT_FIELDS = [
+  "capturedAt", "source", "currency", "netLiquidation", "cash", "buyingPower", "availableFunds",
+  "excessLiquidity", "margin", "equityWithLoanValue", "grossPositionValue", "initialMargin",
+  "maintenanceMargin", "dividends", "leverage",
+] as const;
+
+function jsonRecord(value: JsonValue | undefined): Record<string, JsonValue> | null {
+  return isRecord(value) ? value as Record<string, JsonValue> : null;
+}
+
+function literalsUnder(literals: Record<string, string>, prefix: string): Record<string, string> {
+  const result: Record<string, string> = {};
+  const head = `${prefix}.`;
+  for (const [path, literal] of Object.entries(literals)) {
+    if (path.startsWith(head)) result[path.slice(head.length)] = literal;
+  }
+  return result;
+}
+
+function extraFields(raw: Record<string, JsonValue>, known: readonly string[]): Record<string, JsonValue> {
+  const extra: Record<string, JsonValue> = {};
+  for (const [key, value] of Object.entries(raw)) {
+    if (!known.includes(key)) extra[key] = value;
+  }
+  return extra;
+}
+
+function readAccount(raw: JsonValue | undefined, literals: Record<string, string>, errors: string[]): AccountSnapshot {
+  const record = jsonRecord(raw);
+  if (!record) {
     errors.push("账户摘要缺失");
     return {
-      capturedAt: null,
-      source: "",
-      currency: "",
-      netLiquidation: null,
-      cash: null,
-      buyingPower: null,
-      availableFunds: null,
-      excessLiquidity: null,
-      margin: null,
+      capturedAt: null, source: "", currency: "", netLiquidation: null, cash: null, buyingPower: null,
+      availableFunds: null, excessLiquidity: null, margin: null, equityWithLoanValue: null,
+      grossPositionValue: null, initialMargin: null, maintenanceMargin: null, dividends: null,
+      leverage: null, extra: {}, numberLiterals: {},
     };
   }
   return {
-    capturedAt: nullableString(raw.capturedAt, "读取时间", errors),
-    source: requiredString(raw.source, "来源", errors),
-    currency: requiredString(raw.currency, "币种", errors),
-    netLiquidation: nullableNumber(raw.netLiquidation, "账户净值", errors),
-    cash: nullableNumber(raw.cash, "现金余额", errors),
-    buyingPower: nullableNumber(raw.buyingPower, "购买力", errors),
-    availableFunds: nullableNumber(raw.availableFunds, "可用资金", errors),
-    excessLiquidity: nullableNumber(raw.excessLiquidity, "剩余流动性", errors),
-    margin: nullableNumber(raw.margin, "保证金快照", errors),
+    capturedAt: nullableString(record.capturedAt, "读取时间", errors),
+    source: exactString(record.source, "来源", errors),
+    currency: exactString(record.currency, "币种", errors),
+    netLiquidation: nullableNumber(record.netLiquidation, "账户净值", errors),
+    cash: nullableNumber(record.cash, "现金余额", errors),
+    buyingPower: nullableNumber(record.buyingPower, "购买力", errors),
+    availableFunds: nullableNumber(record.availableFunds, "可用资金", errors),
+    excessLiquidity: nullableNumber(record.excessLiquidity, "剩余流动性", errors),
+    margin: nullableNumber(record.margin, "保证金快照", errors),
+    equityWithLoanValue: nullableNumber(record.equityWithLoanValue, "含贷款权益", errors),
+    grossPositionValue: nullableNumber(record.grossPositionValue, "持仓总市值", errors),
+    initialMargin: nullableNumber(record.initialMargin, "初始保证金", errors),
+    maintenanceMargin: nullableNumber(record.maintenanceMargin, "维持保证金", errors),
+    dividends: nullableNumber(record.dividends, "股息", errors),
+    leverage: nullableNumber(record.leverage, "账户杠杆读数", errors),
+    extra: extraFields(record, ACCOUNT_FIELDS),
+    numberLiterals: literalsUnder(literals, "account"),
   };
 }
 
-function readPosition(raw: unknown, index: number, errors: string[]): Position | null {
+const POSITION_FIELDS = [
+  "id", "symbol", "description", "currency", "quantity", "averageCost", "mark", "marketValue",
+  "unrealizedPnl", "quoteTime", "dailyPnl", "kind", "assetClass", "right", "strike", "expiry",
+  "multiplier", "multiplierSource", "premium", "iv", "ivSource",
+];
+
+function readPosition(raw: JsonValue, index: number, literals: Record<string, string>, errors: string[], warnings: string[]): Position | null {
   const label = `持仓 #${index + 1}`;
-  if (!isRecord(raw)) {
-    errors.push(`${label} 不是对象`);
+  const record = jsonRecord(raw);
+  if (!record) {
+    errors.push(`${label} 不是对象，整份文件被拒绝`);
     return null;
   }
-  const id = requiredString(raw.id, `${label} 编号`, errors);
-  const symbol = requiredString(raw.symbol, `${label} 标的`, errors).toUpperCase();
-  const description = typeof raw.description === "string" ? raw.description : symbol;
-  const currency = requiredString(raw.currency, `${label} 币种`, errors);
-  const quantity = nullableNumber(raw.quantity, `${label} 数量`, errors);
-  if (quantity == null) errors.push(`${label} 数量不能为空`);
-  const base = {
+  const id = exactString(record.id, `${label} 编号`, errors);
+  const symbol = typeof record.symbol === "string" ? record.symbol : "";
+  if (!symbol) errors.push(`${label} 标的不能为空`);
+  const description = typeof record.description === "string" ? record.description : "";
+  const currency = typeof record.currency === "string" && record.currency ? record.currency : "USD";
+  const numberLiterals = literalsUnder(literals, `positions.${index}`);
+  const shared = {
     id,
     symbol,
     description,
     currency,
-    quantity: quantity ?? 0,
-    averageCost: nullableNumber(raw.averageCost, `${label} 成本`, errors),
-    mark: nullableNumber(raw.mark, `${label} 标记价`, errors),
-    marketValue: nullableNumber(raw.marketValue, `${label} 市值`, errors),
-    unrealizedPnl: nullableNumber(raw.unrealizedPnl, `${label} 历史盈亏`, errors),
-    quoteTime: nullableString(raw.quoteTime, `${label} 报价时间`, errors),
+    averageCost: nullableNumber(record.averageCost, `${label} 成本`, errors),
+    mark: nullableNumber(record.mark, `${label} 标记价`, errors),
+    marketValue: nullableNumber(record.marketValue, `${label} 市值`, errors),
+    unrealizedPnl: nullableNumber(record.unrealizedPnl, `${label} 历史盈亏`, errors),
+    quoteTime: nullableString(record.quoteTime, `${label} 报价时间`, errors),
+    dailyPnl: nullableNumber(record.dailyPnl, `${label} 当日盈亏`, errors),
+    extra: extraFields(record, POSITION_FIELDS),
+    numberLiterals,
   };
-  if (raw.kind === "equity") {
-    const assetClass = raw.assetClass === "etf" ? "etf" : raw.assetClass === "stock" ? "stock" : null;
-    if (!assetClass) errors.push(`${label} 股票类别必须是 stock 或 etf`);
-    const equity: EquityPosition = { ...base, kind: "equity", assetClass: assetClass ?? "stock" };
-    return equity;
-  }
-  if (raw.kind === "option") {
-    const right = raw.right === "call" || raw.right === "put" ? raw.right : null;
-    if (!right) errors.push(`${label} 必须标明 call 或 put`);
-    const strike = nullableNumber(raw.strike, `${label} 行权价`, errors);
-    if (strike == null || strike < 0) errors.push(`${label} 行权价无效`);
-    const expiry = typeof raw.expiry === "string" ? raw.expiry : "";
-    if (!isIsoDate(expiry)) errors.push(`${label} 到期日必须是 YYYY-MM-DD`);
-    let multiplier = nullableNumber(raw.multiplier, `${label} 乘数`, errors);
-    let multiplierSource: "snapshot" | "missing" = "missing";
-    if (multiplier == null) {
-      multiplier = null;
-      multiplierSource = "missing";
-    } else if (multiplier <= 0) {
-      errors.push(`${label} 乘数必须大于 0；缺失时请留空，不能写成 0`);
-      multiplier = null;
-    } else {
-      multiplierSource = "snapshot";
+  if (record.kind === "equity" || record.kind === "option") {
+    const quantity = nullableNumber(record.quantity, `${label} 数量`, errors);
+    if (quantity == null) errors.push(`${label} 数量不能为空`);
+    if (record.kind === "equity") {
+      const assetClass = record.assetClass === "etf" || record.assetClass === "stock" ? record.assetClass : null;
+      if (!assetClass) errors.push(`${label} 股票类别必须是 stock 或 etf`);
+      const equity: EquityPosition = { ...shared, kind: "equity", assetClass: assetClass ?? "stock", quantity: quantity ?? 0 };
+      return equity;
     }
-    const source = raw.ivSource == null ? "unavailable" : ivSource(raw.ivSource, label, errors);
+    const right = record.right === "call" || record.right === "put" ? record.right : null;
+    if (!right) errors.push(`${label} 必须标明 call 或 put`);
+    const strike = nullableNumber(record.strike, `${label} 行权价`, errors);
+    if (strike == null || strike < 0) errors.push(`${label} 行权价无效`);
+    const expiry = typeof record.expiry === "string" ? record.expiry : "";
+    if (!isIsoDate(expiry)) errors.push(`${label} 到期日必须是 YYYY-MM-DD`);
+    const multiplier = nullableNumber(record.multiplier, `${label} 乘数`, errors);
+    if (multiplier != null && multiplier <= 0) errors.push(`${label} 乘数必须大于 0；缺失时请留空，不能写成 0`);
+    const multiplierSource = record.multiplierSource == null ? null : typeof record.multiplierSource === "string" ? record.multiplierSource : null;
+    if (record.multiplierSource != null && multiplierSource == null) errors.push(`${label} 乘数来源必须是文本`);
+    const source = record.ivSource == null ? "unavailable" : ivSource(record.ivSource, label, errors);
     const option: OptionPosition = {
-      ...base,
+      ...shared,
       kind: "option",
+      quantity: quantity ?? 0,
       right: right ?? "call",
       strike: strike ?? 0,
       expiry,
-      multiplier,
+      multiplier: multiplier != null && multiplier > 0 ? multiplier : null,
       multiplierSource,
-      premium: nullableNumber(raw.premium, `${label} 权利金`, errors),
-      iv: nullableNumber(raw.iv, `${label} IV`, errors),
+      premium: nullableNumber(record.premium, `${label} 权利金`, errors),
+      iv: nullableNumber(record.iv, `${label} IV`, errors),
       ivSource: source,
     };
     return option;
   }
-  errors.push(`${label} 类型必须是 equity 或 option`);
-  return null;
+  const warning = `${label} 类型 ${typeof record.kind === "string" ? record.kind : "未提供"} 当前不能估值，原始内容已保留，没有被丢弃。`;
+  warnings.push(warning);
+  return {
+    kind: "unrecognized",
+    id,
+    symbol: symbol || id,
+    description,
+    currency,
+    quantity: nullableNumber(record.quantity, `${label} 数量`, errors),
+    rawKind: typeof record.kind === "string" ? record.kind : "",
+    quoteTime: shared.quoteTime,
+    dailyPnl: shared.dailyPnl,
+    marketValue: shared.marketValue,
+    mark: shared.mark,
+    averageCost: shared.averageCost,
+    unrealizedPnl: shared.unrealizedPnl,
+    extra: shared.extra,
+    numberLiterals,
+    warning,
+  };
 }
 
-export function validateSnapshot(input: unknown): Validation<ImportedSnapshot> {
-  if (!isRecord(input)) return fail(["快照必须是 JSON 对象"]);
+export function validateSnapshot(input: unknown, rawText?: string): Validation<ImportedSnapshot> {
+  if (rawText == null && isRecord(input) && typeof input.rawPayload === "string") {
+    return validateSnapshotJson(input.rawPayload);
+  }
+  const source = rawText ?? JSON.stringify(input);
+  const parsed = parsePreserving(source);
+  if (!parsed.ok) return fail([parsed.error]);
+  const root = jsonRecord(parsed.value);
+  if (!root) return fail(["快照必须是 JSON 对象"]);
   const errors: string[] = [];
-  if (input.schemaVersion !== PORTFOLIO_SCHEMA_VERSION) errors.push("不支持的 schemaVersion");
-  if (input.recordType !== "broker-snapshot") errors.push("这不是持仓快照文件");
-  const id = requiredString(input.id, "快照编号", errors);
-  const account = readAccount(input.account, errors);
+  const warnings: string[] = [];
+  if (root.schemaVersion !== PORTFOLIO_SCHEMA_VERSION) errors.push("不支持的 schemaVersion");
+  if (root.recordType !== "broker-snapshot") errors.push("这不是持仓快照文件");
+  const id = exactString(root.id, "快照编号", errors);
+  const account = readAccount(root.account, parsed.literals, errors);
   const positions: Position[] = [];
-  if (!Array.isArray(input.positions)) errors.push("持仓列表缺失");
+  if (!Array.isArray(root.positions)) errors.push("持仓列表缺失");
   else {
     const seen = new Set<string>();
-    input.positions.forEach((item, index) => {
-      const position = readPosition(item, index, errors);
+    root.positions.forEach((item, index) => {
+      const position = readPosition(item, index, parsed.literals, errors, warnings);
       if (!position) return;
       if (seen.has(position.id)) errors.push(`持仓编号重复：${position.id}`);
       seen.add(position.id);
@@ -180,7 +252,7 @@ export function validateSnapshot(input: unknown): Validation<ImportedSnapshot> {
   if (errors.length > 0) return fail(errors);
   return {
     ok: true,
-    value: { schemaVersion: PORTFOLIO_SCHEMA_VERSION, recordType: "broker-snapshot", id, account, positions },
+    value: { schemaVersion: PORTFOLIO_SCHEMA_VERSION, recordType: "broker-snapshot", id, rawPayload: source, account, positions, warnings },
   };
 }
 
@@ -248,18 +320,31 @@ export function validatePlannedBook(input: unknown): Validation<PlannedBook> {
   const newLegs = Array.isArray(input.newLegs) ? input.newLegs.map(readNewLeg).filter((item): item is NewLeg => item != null) : null;
   if (!edits) errors.push("规划组合缺少调仓列表");
   if (!newLegs) errors.push("规划组合缺少新腿列表");
-  const active = input.activePlanId == null ? null : requiredString(input.activePlanId, "当前方案", errors);
+  const planId = typeof input.planId === "string" && input.planId
+    ? input.planId
+    : typeof input.activePlanId === "string" ? input.activePlanId : "";
+  if (!planId) errors.push("规划组合必须带 planId，不能所有方案共用一份仓位");
   const snapshotId = requiredString(input.snapshotId, "规划组合对应的快照", errors);
+  const trades = Array.isArray(input.trades) ? input.trades.flatMap((item) => {
+    if (!isRecord(item)) return [];
+    const fill = nullableNumber(item.fillPrice, "流水成交价", errors);
+    const fee = nullableNumber(item.fee, "流水费用", errors);
+    const before = nullableNumber(item.quantityBefore, "流水原数量", errors);
+    const after = nullableNumber(item.quantityAfter, "流水后数量", errors);
+    if (before == null || after == null || fee == null) return [];
+    return [{
+      id: typeof item.id === "string" ? item.id : `${planId}:${String(item.positionId ?? "")}`,
+      positionId: typeof item.positionId === "string" ? item.positionId : "",
+      quantityBefore: before,
+      quantityAfter: after,
+      fillPrice: fill,
+      fee,
+    }];
+  }) : [];
   if (errors.length > 0 || !edits || !newLegs) return fail(errors);
   return {
     ok: true,
-    value: {
-      schemaVersion: PORTFOLIO_SCHEMA_VERSION,
-      snapshotId,
-      activePlanId: active,
-      edits,
-      newLegs,
-    },
+    value: { schemaVersion: PORTFOLIO_SCHEMA_VERSION, planId, snapshotId, edits, newLegs, trades },
   };
 }
 
@@ -367,9 +452,14 @@ export function validateBundle(input: unknown): Validation<PlannerBundle> {
   if (input.schemaVersion !== PORTFOLIO_SCHEMA_VERSION) errors.push("方案包 schemaVersion 不受支持");
   if (input.recordType !== "planner-bundle") errors.push("这不是规划方案包");
   const snapshot = validateSnapshot(input.snapshot);
-  const planned = input.planned == null ? { ok: true as const, value: null } : validatePlannedBook(input.planned);
   if (!snapshot.ok) errors.push(...snapshot.errors.map((item) => `快照：${item}`));
-  if (!planned.ok) errors.push(...planned.errors.map((item) => `规划组合：${item}`));
+  const books: PlannedBook[] = [];
+  const bookInputs = Array.isArray(input.books) ? input.books : input.planned != null ? [input.planned] : [];
+  bookInputs.forEach((item, index) => {
+    const book = validatePlannedBook(item);
+    if (!book.ok) errors.push(...book.errors.map((error) => `规划组合 #${index + 1}：${error}`));
+    else books.push(book.value);
+  });
   const plans: ScenarioPlan[] = [];
   if (!Array.isArray(input.plans)) errors.push("方案包缺少方案列表");
   else {
@@ -379,22 +469,19 @@ export function validateBundle(input: unknown): Validation<PlannerBundle> {
       else plans.push(plan.value);
     });
   }
-  if (errors.length > 0 || !snapshot.ok || !planned.ok) return fail(errors);
-  return { ok: true, value: { schemaVersion: PORTFOLIO_SCHEMA_VERSION, recordType: "planner-bundle", snapshot: snapshot.value, planned: planned.value, plans } };
+  const activePlanId = input.activePlanId == null ? null : requiredString(input.activePlanId, "当前方案", errors);
+  if (errors.length > 0 || !snapshot.ok) return fail(errors);
+  return { ok: true, value: { schemaVersion: PORTFOLIO_SCHEMA_VERSION, recordType: "planner-bundle", snapshot: snapshot.value, books, plans, activePlanId } };
 }
 
 export function parseJson(text: string): Validation<unknown> {
-  try {
-    return { ok: true, value: JSON.parse(text) as unknown };
-  } catch {
-    return fail(["JSON 无法解析"]);
-  }
+  const parsed = parsePreserving(text);
+  if (!parsed.ok) return fail([parsed.error]);
+  return { ok: true, value: parsed.value };
 }
 
 export function validateSnapshotJson(text: string): Validation<ImportedSnapshot> {
-  const parsed = parseJson(text);
-  if (!parsed.ok) return parsed;
-  return validateSnapshot(parsed.value);
+  return validateSnapshot(undefined, text);
 }
 
 export function validateBundleJson(text: string): Validation<PlannerBundle> {

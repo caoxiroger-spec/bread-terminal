@@ -33,6 +33,18 @@ function assetOf(position: Position): "stock" | "etf" | "option" {
   return position.kind === "equity" ? position.assetClass : "option";
 }
 
+function showLiteral(snapshot: { account: { numberLiterals?: Record<string, string> } }, path: string, value: number | null | undefined): string {
+  const literal = snapshot.account.numberLiterals?.[path.slice("account.".length)];
+  if (literal) return literal.startsWith("-") ? `-$${literal.slice(1)}` : `$${literal}`;
+  return formatMoney(value);
+}
+
+function showPositionLiteral(position: { numberLiterals?: Record<string, string>; dailyPnl?: number | null }, key: string): string {
+  const literal = position.numberLiterals?.[key];
+  if (literal) return literal;
+  return formatMoney(position.dailyPnl);
+}
+
 function signedClass(value: number | null): string {
   if (value == null || value === 0) return "";
   return value > 0 ? "pf-pos" : "pf-neg";
@@ -124,7 +136,15 @@ export default function PortfolioView() {
         <article className="pf-card" data-testid="residual"><span>待核对差额</span><strong>{residual.complete ? formatMoney(residual.residual, snapshot.account.currency) : "未计算"}</strong><small>净值 − 持仓净市值 − 现金。不改现金凑平，也不是可交易资金。</small></article>
         <article className="pf-card"><span>读取时间</span><strong>{formatTimestamp(snapshot.account.capturedAt)}</strong></article>
         <article className="pf-card"><span>来源 / 币种</span><strong>{snapshot.account.source} · {snapshot.account.currency}</strong><small>各持仓报价时间见下表</small></article>
+        <article className="pf-card"><span>含贷款权益</span><strong>{showLiteral(snapshot, "account.equityWithLoanValue", snapshot.account.equityWithLoanValue)}</strong></article>
+        <article className="pf-card"><span>持仓总市值</span><strong>{showLiteral(snapshot, "account.grossPositionValue", snapshot.account.grossPositionValue)}</strong></article>
+        <article className="pf-card"><span>初始保证金</span><strong>{showLiteral(snapshot, "account.initialMargin", snapshot.account.initialMargin)}</strong></article>
+        <article className="pf-card"><span>维持保证金</span><strong>{showLiteral(snapshot, "account.maintenanceMargin", snapshot.account.maintenanceMargin)}</strong></article>
+        <article className="pf-card"><span>股息</span><strong>{showLiteral(snapshot, "account.dividends", snapshot.account.dividends)}</strong></article>
+        <article className="pf-card"><span>账户杠杆读数</span><strong>{showLiteral(snapshot, "account.leverage", snapshot.account.leverage)}</strong><small>不参与 ETF 价格换算</small></article>
       </section>
+      {snapshot.warnings.length > 0 && <div className="pf-alert" role="alert">{snapshot.warnings.join("；")}</div>}
+      {Object.keys(snapshot.account.extra ?? {}).length > 0 && <section className="pf-panel"><h2>账户原始字段</h2><ul>{Object.entries(snapshot.account.extra ?? {}).map(([key, value]) => <li key={key}>{key}：{JSON.stringify(value)}</li>)}</ul></section>}
       <div className="pf-filters">
         <input aria-label="搜索持仓" value={query} placeholder="搜索标的" onChange={(event) => setQuery(event.target.value)} />
         <select aria-label="资产类别" value={filter} onChange={(event) => setFilter(event.target.value as Filter)}>
@@ -139,7 +159,7 @@ export default function PortfolioView() {
         <h2>股票、ETF 与期权</h2>
         <div className="pf-table-wrap">
           <table className="pf-table">
-            <thead><tr><th>标的</th><th>名称</th><th>方向</th><th>类别</th><th>行权价</th><th>到期</th><th>乘数</th><th>数量</th><th>成本/权利金</th><th>标记价</th><th>市值</th><th>历史盈亏</th><th>报价时间</th></tr></thead>
+            <thead><tr><th>标的</th><th>名称</th><th>方向</th><th>类别</th><th>行权价</th><th>到期</th><th>乘数</th><th>数量</th><th>成本/权利金</th><th>标记价</th><th>市值</th><th>历史盈亏</th><th>当日盈亏</th><th>报价时间</th></tr></thead>
             <tbody>
               {(grouped ? groups : [{ symbol: "全部", positions: groups.flatMap((group) => group.positions) }]).map((group) => <GroupRows key={group.symbol} symbol={group.symbol} positions={group.positions} showHeader={grouped} />)}
             </tbody>
@@ -153,22 +173,23 @@ export default function PortfolioView() {
 function GroupRows({ symbol, positions, showHeader }: { symbol: string; positions: Position[]; showHeader: boolean }) {
   const value = positions.reduce((sum, position) => sum + (position.marketValue ?? 0), 0);
   return <>
-    {showHeader && <tr className="group"><td colSpan={13}>{symbol} · {positions.length} 笔 · 快照市值 {formatMoney(value)}{positions.some((position) => position.kind === "equity" && position.assetClass === "etf") ? " · ETF 情景请直接填写该 ETF 自身价格" : ""}</td></tr>}
+    {showHeader && <tr className="group"><td colSpan={14}>{symbol} · {positions.length} 笔 · 快照市值 {formatMoney(value)}{positions.some((position) => position.kind === "equity" && position.assetClass === "etf") ? " · ETF 情景请直接填写该 ETF 自身价格" : ""}</td></tr>}
     {positions.map((position) => {
       const multiplier = position.kind === "option" ? viewMultiplier(position, null) : null;
       return <tr key={position.id}>
         <td>{position.symbol}</td>
         <td>{position.description}</td>
-        <td>{directionLabel(position.quantity)}</td>
-        <td>{position.kind === "equity" ? (position.assetClass === "etf" ? "ETF" : "股票") : position.right === "call" ? "Call" : "Put"}</td>
+        <td>{typeof position.extra?.direction === "string" ? position.extra.direction : directionLabel(position.quantity ?? 0)}</td>
+        <td>{position.kind === "unrecognized" ? (position.rawKind || "未识别") : position.kind === "equity" ? (position.assetClass === "etf" ? "ETF" : "股票") : position.right === "call" ? "Call" : "Put"}</td>
         <td>{position.kind === "option" ? formatQuantity(position.strike) : "—"}</td>
         <td>{position.kind === "option" ? position.expiry : "—"}</td>
         <td>{multiplier ? multiplier.value == null ? multiplier.note : `${formatQuantity(multiplier.value)}（${multiplier.note}）` : "—"}</td>
         <td>{formatQuantity(position.quantity)}</td>
-        <td>{formatMoney(position.kind === "option" ? position.premium ?? position.averageCost : position.averageCost)}</td>
+        <td>{position.kind === "option" && position.numberLiterals?.premium ? position.numberLiterals.premium : formatMoney(position.kind === "option" ? position.premium ?? position.averageCost : position.averageCost)}</td>
         <td>{formatMoney(position.mark)}</td>
         <td className={signedClass(position.marketValue)}>{formatMoney(position.marketValue)}</td>
         <td className={signedClass(position.unrealizedPnl)}>{formatMoney(position.unrealizedPnl)}</td>
+        <td>{position.kind === "unrecognized" ? formatMoney(position.dailyPnl) : showPositionLiteral(position, "dailyPnl")}</td>
         <td>{formatQuoteTime(position.quoteTime)}</td>
       </tr>;
     })}

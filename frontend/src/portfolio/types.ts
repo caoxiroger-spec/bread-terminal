@@ -6,7 +6,9 @@ export type SchemaVersion = typeof PORTFOLIO_SCHEMA_VERSION;
 export type AssetClass = "stock" | "etf" | "option";
 export type OptionRight = "call" | "put";
 export type IvSource = "broker" | "inferred" | "manual_assumption" | "unavailable";
-export type MultiplierSource = "snapshot" | "inferred_from_market_value" | "user" | "missing";
+export type MultiplierSource = "snapshot" | "inferred_from_market_value" | "user" | "missing" | string;
+
+export type JsonValue = null | boolean | number | string | JsonValue[] | { [key: string]: JsonValue };
 
 /** 账户摘要里的金额彼此独立，不允许互相填补。 */
 export interface AccountSnapshot {
@@ -25,6 +27,17 @@ export interface AccountSnapshot {
   excessLiquidity: number | null;
   /** 券商保证金快照。不是情景保证金。 */
   margin: number | null;
+  equityWithLoanValue?: number | null;
+  grossPositionValue?: number | null;
+  initialMargin?: number | null;
+  maintenanceMargin?: number | null;
+  dividends?: number | null;
+  /** 账户层面的杠杆读数。不参与 ETF 价格换算。 */
+  leverage?: number | null;
+  /** 快照里其余账户字段，原样保留。 */
+  extra?: Record<string, JsonValue>;
+  /** 数字字段的原始 JSON 写法。 */
+  numberLiterals?: Record<string, string>;
 }
 
 interface PositionBase {
@@ -41,6 +54,9 @@ interface PositionBase {
   unrealizedPnl: number | null;
   /** 该笔报价时间。未知必须保持 null，不能改成读取时间。 */
   quoteTime: string | null;
+  dailyPnl?: number | null;
+  extra?: Record<string, JsonValue>;
+  numberLiterals?: Record<string, string>;
 }
 
 export interface EquityPosition extends PositionBase {
@@ -56,21 +72,45 @@ export interface OptionPosition extends PositionBase {
   expiry: string;
   /** 合约乘数。快照没给就保持 null，不能默认 100。 */
   multiplier: number | null;
-  multiplierSource: "snapshot" | "missing";
+  /** 导入文件里的原始来源，不会被改写成 snapshot。 */
+  multiplierSource: string | null;
   premium: number | null;
   iv: number | null;
   ivSource: IvSource;
 }
 
-export type Position = EquityPosition | OptionPosition;
+/** 文件里无法识别的持仓。原始字段留在 extra，计算时不假装成股票或期权。 */
+export interface UnrecognizedPosition {
+  kind: "unrecognized";
+  id: string;
+  symbol: string;
+  description: string;
+  currency: string;
+  quantity: number | null;
+  rawKind: string;
+  quoteTime: string | null;
+  dailyPnl: number | null;
+  marketValue: number | null;
+  mark: number | null;
+  averageCost: number | null;
+  unrealizedPnl: number | null;
+  extra: Record<string, JsonValue>;
+  numberLiterals: Record<string, string>;
+  warning: string;
+}
 
-/** 原始导入快照。规划器不得写回这份记录。 */
+export type Position = EquityPosition | OptionPosition | UnrecognizedPosition;
+
+/** 原始导入快照。rawPayload 是导入文本，规划器不得写回这份记录。 */
 export interface ImportedSnapshot {
   schemaVersion: SchemaVersion;
   recordType: "broker-snapshot";
   id: string;
+  /** 导入文件原文。导出快照时原样返回。 */
+  rawPayload: string;
   account: AccountSnapshot;
   positions: Position[];
+  warnings: string[];
 }
 
 export interface BookEdit {
@@ -98,13 +138,23 @@ export interface NewLeg {
   iv: number | null;
 }
 
-/** 手动调整后的规划组合，与原始快照分开存放。 */
+export interface TradeFill {
+  id: string;
+  positionId: string;
+  quantityBefore: number;
+  quantityAfter: number;
+  fillPrice: number | null;
+  fee: number;
+}
+
+/** 某一个方案自己的调整仓位和交易流水。 */
 export interface PlannedBook {
   schemaVersion: SchemaVersion;
+  planId: string;
   snapshotId: string;
-  activePlanId: string | null;
   edits: BookEdit[];
   newLegs: NewLeg[];
+  trades: TradeFill[];
 }
 
 export interface UnderlyingAssumption {
@@ -157,8 +207,9 @@ export interface PlannerBundle {
   schemaVersion: SchemaVersion;
   recordType: "planner-bundle";
   snapshot: ImportedSnapshot;
-  planned: PlannedBook | null;
+  books: PlannedBook[];
   plans: ScenarioPlan[];
+  activePlanId: string | null;
 }
 
 export const PATH_SCOPE_NOTE =

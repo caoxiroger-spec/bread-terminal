@@ -199,6 +199,7 @@ function buildWorkings(snapshot: ImportedSnapshot, book: PlannedBook | null, err
   const trades: TradeResult[] = [];
   const edits = new Map<string, BookEdit>((book?.edits ?? []).map((edit) => [edit.positionId, edit]));
   for (const position of snapshot.positions) {
+    if (position.kind !== "equity" && position.kind !== "option") continue;
     const edit = edits.get(position.id);
     const multiplier = position.kind === "option"
       ? viewMultiplier(position, edit?.multiplierOverride ?? null)

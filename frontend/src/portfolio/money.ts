@@ -27,8 +27,8 @@ export function viewMultiplier(position: OptionPosition, override: number | null
   if (override != null && Number.isFinite(override) && override > 0) {
     return { value: override, source: "user", note: "用户输入" };
   }
-  if (position.multiplier != null && position.multiplierSource === "snapshot" && position.multiplier > 0) {
-    return { value: position.multiplier, source: "snapshot", note: "快照载明" };
+  if (position.multiplier != null && position.multiplier > 0 && position.multiplierSource) {
+    return { value: position.multiplier, source: position.multiplierSource, note: multiplierSourceNote(position.multiplierSource) };
   }
   const mark = position.mark;
   const marketValue = position.marketValue;
@@ -45,7 +45,18 @@ export function viewMultiplier(position: OptionPosition, override: number | null
   return { value: null, source: "missing", note: "乘数缺失。不会默认写成 100。" };
 }
 
+export function multiplierSourceNote(source: string): string {
+  if (source === "snapshot") return "快照载明";
+  if (source === "inferred_from_market_value") return "快照来源：由市值推断";
+  if (source === "user") return "用户输入";
+  if (source === "missing") return "乘数缺失。不会默认写成 100。";
+  return `原始来源：${source}`;
+}
+
 export function signedMarketValue(position: Position): number | null {
+  if (position.kind === "unrecognized") {
+    return position.marketValue != null && Number.isFinite(position.marketValue) ? position.marketValue : null;
+  }
   if (position.marketValue != null && Number.isFinite(position.marketValue)) return position.marketValue;
   if (position.mark == null || !Number.isFinite(position.mark)) return null;
   if (position.kind === "equity") return position.mark * position.quantity;

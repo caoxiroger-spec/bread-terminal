@@ -110,7 +110,7 @@ describe("planner interactions", () => {
     expect(screen.getByTestId("historical-pnl")).toHaveTextContent(before ?? "");
     expect(writes).toHaveBeenCalledTimes(1);
     expect(await repo.readSnapshot()).toMatchObject({ id: "synthetic-snapshot", account: { cash: 40000 } });
-    expect((await repo.readPlanned())?.edits.some((edit) => edit.positionId === "opt-alpha-put")).toBe(true);
+    expect((await repo.readBooks()).some((book) => book.edits.some((edit) => edit.positionId === "opt-alpha-put"))).toBe(true);
     expect(screen.getByLabelText("新腿乘数")).toHaveAttribute("placeholder", "必填，不默认 100");
   });
 });

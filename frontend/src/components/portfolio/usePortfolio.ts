@@ -5,32 +5,36 @@ import { applyPreset } from "@/portfolio/model/presets";
 import { createPlan, emptyBook, syntheticSnapshot } from "@/portfolio/synthetic";
 import { exportBundle, exportSnapshot, getRepository, importBundleText, importSnapshotText, type PortfolioRepository } from "@/portfolio/storage";
 import type { ImportedSnapshot, PlannedBook, ScenarioPlan } from "@/portfolio/types";
+import { newId } from "@/portfolio/money";
 
 export function usePortfolio() {
   const repo = useMemo<PortfolioRepository>(() => getRepository(), []);
   const [snapshot, setSnapshot] = useState<ImportedSnapshot | null>(null);
-  const [planned, setPlanned] = useState<PlannedBook | null>(null);
+  const [books, setBooks] = useState<PlannedBook[]>([]);
   const [plans, setPlans] = useState<ScenarioPlan[]>([]);
+  const [activePlanId, setActivePlanId] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const ticket = useRef(0);
+  const planned = books.find((book) => book.planId === activePlanId) ?? null;
 
   const reload = useCallback(async () => {
     const current = ++ticket.current;
-    const [nextSnapshot, nextPlanned, nextPlans] = await Promise.all([repo.readSnapshot(), repo.readPlanned(), repo.readPlans()]);
+    const [nextSnapshot, nextBooks, nextPlans, nextActive] = await Promise.all([
+      repo.readSnapshot(), repo.readBooks(), repo.readPlans(), repo.readActivePlanId(),
+    ]);
     if (current !== ticket.current) return;
     setSnapshot(nextSnapshot);
-    setPlanned(nextPlanned);
+    setBooks(nextBooks);
     setPlans(nextPlans);
+    setActivePlanId(nextActive);
     setReady(true);
   }, [repo]);
 
   useEffect(() => {
     let alive = true;
-    void reload().then(() => {
-      if (!alive) return;
-    }).catch((reason: unknown) => {
+    void reload().catch((reason: unknown) => {
       if (!alive) return;
       setError(reason instanceof Error ? reason.message : "本机持仓读取失败");
       setReady(true);
@@ -50,7 +54,9 @@ export function usePortfolio() {
     }
     setSnapshot(result.value);
     setError(null);
-    setNotice("原始导入快照已替换。规划组合和已保存方案没有被这次导入覆盖。");
+    setNotice(result.value.warnings.length
+      ? `原始导入快照已替换。${result.value.warnings.join(" ")}`
+      : "原始导入快照已替换。规划组合和已保存方案没有被这次导入覆盖。");
     return true;
   }, [repo]);
 
@@ -63,10 +69,11 @@ export function usePortfolio() {
       return false;
     }
     setSnapshot(result.value.snapshot);
-    setPlanned(result.value.planned);
+    setBooks(result.value.books);
     setPlans(result.value.plans);
+    setActivePlanId(result.value.activePlanId);
     setError(null);
-    setNotice("方案包已写入三份本地存储。");
+    setNotice("方案包已写入三份本地存储。每个方案仍使用自己的仓位。");
     return true;
   }, [repo]);
 
@@ -82,8 +89,10 @@ export function usePortfolio() {
   }, [repo]);
 
   const savePlanned = useCallback(async (next: PlannedBook) => {
-    setPlanned(next);
-    await repo.writePlanned(next);
+    setBooks((current) => current.some((book) => book.planId === next.planId)
+      ? current.map((book) => book.planId === next.planId ? next : book)
+      : [...current, next]);
+    await repo.writeBook(next);
   }, [repo]);
 
   const savePlan = useCallback(async (next: ScenarioPlan) => {
@@ -91,61 +100,78 @@ export function usePortfolio() {
     await repo.writePlan(next);
   }, [repo]);
 
-  const selectPlan = useCallback(async (id: string) => {
-    if (!snapshot) return;
-    const next = { ...(planned ?? emptyBook(snapshot.id)), activePlanId: id };
-    await savePlanned(next);
-  }, [planned, savePlanned, snapshot]);
+  const selectPlan = useCallback(async (id: string | null) => {
+    const next = id || null;
+    await repo.writeActivePlanId(next);
+    setActivePlanId(next);
+  }, [repo]);
 
   const ensureWorkingPlan = useCallback(async () => {
     if (!snapshot) return;
-    const storedPlans = await repo.readPlans();
-    const storedPlanned = await repo.readPlanned();
-    let active = storedPlans.find((item) => item.id === (planned?.activePlanId ?? storedPlanned?.activePlanId))
-      ?? storedPlans.find((item) => item.snapshotId === snapshot.id)
-      ?? null;
+    const storedPlans = plans.length ? plans : await repo.readPlans();
+    const storedBooks = books.length ? books : await repo.readBooks();
+    let active = storedPlans.find((item) => item.id === activePlanId) ?? storedPlans.find((item) => item.snapshotId === snapshot.id) ?? null;
     if (!active) {
       active = { ...createPlan(snapshot), id: `plan-${snapshot.id}` };
       await repo.writePlan(active);
       setPlans((current) => current.some((item) => item.id === active?.id) ? current : [...current, active as ScenarioPlan]);
     }
-    if (!planned || planned.activePlanId !== active.id) {
-      const next = { ...(planned ?? emptyBook(snapshot.id)), activePlanId: active.id };
-      await repo.writePlanned(next);
-      setPlanned(next);
+    if (!storedBooks.some((book) => book.planId === active?.id)) {
+      const created = emptyBook(snapshot.id, active.id);
+      await repo.writeBook(created);
+      setBooks((current) => current.some((book) => book.planId === created.planId) ? current : [...current, created]);
     }
-  }, [planned, plans, repo, snapshot]);
+    if (activePlanId !== active.id) {
+      await repo.writeActivePlanId(active.id);
+      setActivePlanId(active.id);
+    }
+  }, [activePlanId, books, plans, repo, snapshot]);
 
   const addPlan = useCallback(async () => {
     if (!snapshot) return;
     const next = createPlan(snapshot, `方案 ${plans.length + 1}`);
+    const book = emptyBook(snapshot.id, next.id);
     await savePlan(next);
+    await savePlanned(book);
     await selectPlan(next.id);
-  }, [plans.length, savePlan, selectPlan, snapshot]);
+  }, [plans.length, savePlan, savePlanned, selectPlan, snapshot]);
+
+  const copyPlan = useCallback(async (id: string) => {
+    const source = plans.find((plan) => plan.id === id);
+    if (!source || !snapshot) return;
+    const copyId = newId("plan");
+    const next = { ...structuredClone(source), id: copyId, name: `${source.name} 副本` };
+    const sourceBook = books.find((book) => book.planId === id) ?? emptyBook(snapshot.id, id);
+    const book = { ...structuredClone(sourceBook), planId: copyId };
+    await savePlan(next);
+    await savePlanned(book);
+    await selectPlan(copyId);
+  }, [books, plans, savePlan, savePlanned, selectPlan, snapshot]);
 
   const removePlan = useCallback(async (id: string) => {
     await repo.deletePlan(id);
     const rest = plans.filter((plan) => plan.id !== id);
     setPlans(rest);
+    setBooks((current) => current.filter((book) => book.planId !== id));
     if (rest[0]) await selectPlan(rest[0].id);
+    else await selectPlan("");
   }, [plans, repo, selectPlan]);
 
   const restoreBaseline = useCallback(async () => {
-    if (!snapshot) return;
-    const active = plans.find((plan) => plan.id === planned?.activePlanId) ?? plans[0] ?? null;
-    const reset = active ? applyPreset(active, "unchanged", snapshot).plan : null;
-    const nextBook = emptyBook(snapshot.id, reset?.id ?? null);
-    await repo.writePlanned(nextBook);
-    setPlanned(nextBook);
-    if (reset) await savePlan(reset);
-    setNotice("已恢复基准：手动调仓已清空，当前方案的价格、时间和 IV 冲击已收回。原始导入快照没有改动。");
-  }, [planned?.activePlanId, plans, repo, savePlan, snapshot]);
+    if (!snapshot || !activePlanId) return;
+    const active = plans.find((plan) => plan.id === activePlanId);
+    const nextBook = emptyBook(snapshot.id, activePlanId);
+    await savePlanned(nextBook);
+    if (active) await savePlan(applyPreset(active, "unchanged", snapshot).plan);
+    setNotice("已恢复当前方案的基准调仓和价格冲击。其他方案和原始导入快照没有改动。");
+  }, [activePlanId, plans, savePlan, savePlanned, snapshot]);
 
   const clearAll = useCallback(async () => {
     await repo.clearAll();
     setSnapshot(null);
-    setPlanned(null);
+    setBooks([]);
     setPlans([]);
+    setActivePlanId(null);
     setNotice("三份本地存储都已清空。");
   }, [repo]);
 
@@ -153,7 +179,9 @@ export function usePortfolio() {
     repo,
     snapshot,
     planned,
+    books,
     plans,
+    activePlanId,
     ready,
     error,
     notice,
@@ -167,10 +195,11 @@ export function usePortfolio() {
     selectPlan,
     ensureWorkingPlan,
     addPlan,
+    copyPlan,
     removePlan,
     restoreBaseline,
     clearAll,
     exportSnapshotText: () => snapshot ? exportSnapshot(snapshot) : "",
-    exportBundleText: () => snapshot ? exportBundle(snapshot, planned, plans) : "",
+    exportBundleText: () => snapshot ? exportBundle(snapshot, books, plans, activePlanId) : "",
   };
 }

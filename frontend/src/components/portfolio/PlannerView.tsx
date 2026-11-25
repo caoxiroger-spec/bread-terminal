@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
+import { emptyBook } from "@/portfolio/synthetic";
 import { evaluate } from "@/portfolio/model/evaluate";
 import { priceIvGrid, priceTimeGrid, spotCurve } from "@/portfolio/model/grids";
 import { applyPreset, PRESETS } from "@/portfolio/model/presets";
@@ -35,7 +36,7 @@ export default function PlannerView() {
     iv: "",
   });
   const snapshot = portfolio.snapshot;
-  const active = portfolio.plans.find((plan) => plan.id === portfolio.planned?.activePlanId) ?? portfolio.plans[0] ?? null;
+  const active = portfolio.plans.find((plan) => plan.id === portfolio.activePlanId) ?? portfolio.plans[0] ?? null;
 
   useEffect(() => {
     if (ready && snapshot) void ensureWorkingPlan();
@@ -53,7 +54,7 @@ export default function PlannerView() {
   if (!snapshot) return <section className="pf-panel"><h2>还没有导入快照</h2><p>请先在持仓页导入快照或载入合成示例。规划器不会发明一份持仓。</p><Link href="/portfolio">返回持仓</Link></section>;
   if (!active || !result) return <p>正在准备可编辑方案…</p>;
 
-  const book = portfolio.planned ?? { schemaVersion: 1 as const, snapshotId: snapshot.id, activePlanId: active.id, edits: [], newLegs: [] };
+  const book = portfolio.planned ?? emptyBook(snapshot.id, active.id);
   const updatePlan = (patch: Partial<ScenarioPlan>) => void portfolio.savePlan({ ...active, ...patch });
   const editFor = (id: string, quantity: number): BookEdit => book.edits.find((edit) => edit.positionId === id) ?? {
     positionId: id, quantity, fillPrice: null, fee: 0, multiplierOverride: null,
@@ -110,6 +111,7 @@ export default function PlannerView() {
         <Link href="/portfolio">返回持仓</Link>
         <button type="button" onClick={() => void portfolio.restoreBaseline()}>恢复基准</button>
         <button type="button" onClick={() => void portfolio.addPlan()}>新建方案</button>
+        <button type="button" onClick={() => void portfolio.copyPlan(active.id)}>复制方案</button>
         {portfolio.plans.length > 1 && <button type="button" onClick={() => void portfolio.removePlan(active.id)}>删除当前方案</button>}
       </div>
     </section>
