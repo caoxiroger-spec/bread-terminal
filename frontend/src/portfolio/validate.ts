@@ -306,6 +306,7 @@ function readEdit(raw: unknown, index: number, errors: string[]): BookEdit | nul
     fee: fee ?? 0,
     multiplierOverride: override,
     deliverableOverride: nullableNumber(raw.deliverableOverride, `调仓 #${index + 1} 可交付股数`, errors),
+    manualBaselineIv: nullableNumber(raw.manualBaselineIv, `调仓 #${index + 1} 基准 IV`, errors),
   };
 }
 
@@ -343,6 +344,9 @@ function readNewLeg(raw: unknown, index: number, errors: string[]): NewLeg | nul
     multiplier,
     deliverable: nullableNumber(raw.deliverable, `新腿 #${index + 1} 可交付股数`, errors),
     iv: nullableNumber(raw.iv, `新腿 #${index + 1} IV`, errors),
+    openedQuantity: nullableNumber(raw.openedQuantity, `新腿 #${index + 1} 开仓数量`, errors),
+    closeFill: nullableNumber(raw.closeFill, `新腿 #${index + 1} 平仓价`, errors),
+    closeFee: nullableNumber(raw.closeFee, `新腿 #${index + 1} 平仓费用`, errors),
   };
 }
 

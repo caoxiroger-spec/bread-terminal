@@ -4,38 +4,29 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CartesianGrid, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { emptyBook } from "@/portfolio/synthetic";
-import { evaluate } from "@/portfolio/model/evaluate";
+import { CASH_INTEREST_NOTE, evaluate, holdingContributions, type ChartScope } from "@/portfolio/model/evaluate";
 import { priceIvGrid, priceTimeGrid, spotCurve } from "@/portfolio/model/grids";
-import { applyTemplate, replaceSnapshotContract, setSymbolTarget, TEMPLATES } from "@/portfolio/model/ledger";
+import { applyStockToCall, applyTemplate, replaceNewLegIdentity, replaceSnapshotContract, setSymbolTarget, suggestReplacementContracts, TEMPLATES } from "@/portfolio/model/ledger";
 import { applyPreset, PRESETS } from "@/portfolio/model/presets";
-import { decimalDraft, directionLabel, formatMoney, formatQuantity, newId } from "@/portfolio/money";
+import { commitDecimal, directionLabel, formatMoney, formatQuantity, newId } from "@/portfolio/money";
 import type { BookEdit, NewLeg, ScenarioPlan } from "@/portfolio/types";
 import { IV_SOURCE_LABEL, PATH_SCOPE_NOTE } from "@/portfolio/types";
+import DraftNumber from "./DraftNumber";
 import { usePortfolio } from "./usePortfolio";
 
 function numberOrNull(value: string): number | null {
-  const draft = decimalDraft(value);
-  return draft.complete ? draft.value : null;
-}
-
-function DraftNumber({ label, aria, value, onValue }: { label: string; aria: string; value: number | null | undefined; onValue: (value: number | null) => void }) {
-  const [text, setText] = useState(value == null ? "" : String(value));
-  const [focused, setFocused] = useState(false);
-  useEffect(() => {
-    if (!focused) setText(value == null ? "" : String(value));
-  }, [focused, value]);
-  return <label>{label}<input aria-label={aria} value={text} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={(event) => {
-    const draft = decimalDraft(event.target.value);
-    if (!draft.accept) return;
-    setText(event.target.value);
-    if (draft.complete) onValue(draft.value);
-  }} /></label>;
+  const committed = commitDecimal(value);
+  return committed.ok ? committed.value : null;
 }
 
 export default function PlannerView() {
   const portfolio = usePortfolio();
   const { ready, ensureWorkingPlan } = portfolio;
   const [gridMode, setGridMode] = useState<"iv" | "time">("iv");
+  const [chartScope, setChartScope] = useState<"portfolio" | "underlying" | "leg">("portfolio");
+  const [scopeLegId, setScopeLegId] = useState("");
+  const [stockCall, setStockCall] = useState({ shares: null as number | null, deliverable: null as number | null, contracts: null as number | null });
+  const [closePrices, setClosePrices] = useState<Record<string, number | null>>({});
   const [draftLeg, setDraftLeg] = useState({
     symbol: "ALPHA",
     assetClass: "option" as "stock" | "etf" | "option",
@@ -58,11 +49,21 @@ export default function PlannerView() {
 
   const result = useMemo(() => snapshot && active ? evaluate(snapshot, portfolio.planned, active) : null, [active, portfolio.planned, snapshot]);
   const symbol = active?.focusedSymbol ?? result?.underlyings[0]?.symbol ?? "";
-  const curve = useMemo(() => snapshot && active && symbol ? spotCurve(snapshot, portfolio.planned, active, symbol) : [], [active, portfolio.planned, snapshot, symbol]);
+  const scope: ChartScope = chartScope === "leg"
+    ? { kind: "leg", legId: scopeLegId }
+    : chartScope === "underlying"
+      ? { kind: "underlying", symbol }
+      : { kind: "portfolio" };
+  const curveSymbol = chartScope === "leg"
+    ? result?.legs.find((leg) => leg.id === scopeLegId)?.symbol ?? symbol
+    : symbol;
+  const curve = useMemo(() => snapshot && active && curveSymbol ? spotCurve(snapshot, portfolio.planned, active, curveSymbol, scope) : [], [active, curveSymbol, portfolio.planned, scope, snapshot]);
   const grid = useMemo(() => {
-    if (!snapshot || !active || !symbol) return null;
-    return gridMode === "iv" ? priceIvGrid(snapshot, portfolio.planned, active, symbol) : priceTimeGrid(snapshot, portfolio.planned, active, symbol);
-  }, [active, gridMode, portfolio.planned, snapshot, symbol]);
+    if (!snapshot || !active || !curveSymbol) return null;
+    return gridMode === "iv"
+      ? priceIvGrid(snapshot, portfolio.planned, active, curveSymbol, scope)
+      : priceTimeGrid(snapshot, portfolio.planned, active, curveSymbol, scope);
+  }, [active, curveSymbol, gridMode, portfolio.planned, scope, snapshot]);
 
   if (!portfolio.ready) return <p>正在读取本机规划…</p>;
   if (!snapshot) return <section className="pf-panel"><h2>还没有导入快照</h2><p>请先在持仓页导入快照或载入合成示例。规划器不会发明一份持仓。</p><Link href="/portfolio">返回持仓</Link></section>;
@@ -83,6 +84,27 @@ export default function PlannerView() {
   };
   const saveNewLeg = (leg: NewLeg) => {
     void portfolio.savePlanned({ ...book, newLegs: book.newLegs.map((item) => item.id === leg.id ? leg : item) });
+  };
+  const setScenarioIv = (positionId: string, iv: number | null) => {
+    const rest = active.legIv.filter((item) => item.positionId !== positionId);
+    updatePlan({ legIv: iv == null ? rest : [...rest, { positionId, iv, source: "manual_assumption" }] });
+  };
+  const commitSnapshotIdentity = (positionId: string, patch: { symbol?: string; right?: "call" | "put"; strike?: number; expiry?: string }) => {
+    const position = snapshot.positions.find((item) => item.id === positionId);
+    if (position?.kind !== "option") return { applied: false, message: "只有期权按平旧开新改身份。" };
+    const edit = editFor(positionId, position.quantity);
+    const changed = replaceSnapshotContract(book, position, {
+      symbol: patch.symbol ?? position.symbol,
+      right: patch.right ?? position.right,
+      strike: patch.strike ?? position.strike,
+      expiry: patch.expiry ?? position.expiry,
+      quantity: position.quantity,
+      quoteMultiplier: position.multiplier,
+      deliverable: edit.deliverableOverride ?? null,
+    }, edit.fillPrice, edit.fee);
+    portfolio.setError(changed.message);
+    if (changed.applied) void portfolio.savePlanned(changed.book);
+    return changed;
   };
 
   function addLeg() {
@@ -157,16 +179,43 @@ export default function PlannerView() {
     <div className="pf-presets">
       {PRESETS.map((preset) => <button type="button" key={preset.id} onClick={() => {
         if (!portfolio.snapshot) return;
-        void portfolio.savePlan(applyPreset(active, preset.id, portfolio.snapshot).plan);
+        void portfolio.savePlan(applyPreset(active, preset.id, portfolio.snapshot, portfolio.planned).plan);
       }}>{preset.label}</button>)}
     </div>
     <div className="pf-presets">
       {TEMPLATES.map((template) => <button type="button" key={template.id} onClick={() => {
-        const applied = applyTemplate(snapshot, book, template.id, symbol || snapshot.positions[0]?.symbol || "ALPHA");
+        const focus = symbol || snapshot.positions[0]?.symbol || "ALPHA";
+        if (template.id === "stock-to-far-call") {
+          setStockCall({ shares: null, deliverable: null, contracts: null });
+          portfolio.setError("远期 Call 只替代你填写的那一部分正股。请填写减持股数、可交付股数和目标张数。未填有效报价不会执行。");
+          return;
+        }
+        const applied = applyTemplate(snapshot, book, template.id, focus);
         void portfolio.savePlanned(applied.book);
         portfolio.setError(applied.notes.join(" "));
       }}>{template.label}</button>)}
     </div>
+    <section className="pf-panel">
+      <h2>远期 Call 替代部分正股</h2>
+      <p className="pf-note">减持股数和目标张数都要手填。可交付股数已知时，建议张数 = 减持股数 / 可交付股数。张数乘可交付股数如果大于减持股数，会拒绝，避免把 100 股换成 100 张。成交价留空。</p>
+      <div className="pf-inline">
+        <DraftNumber label="减持股数" aria="减持股数" min={0} value={stockCall.shares} onValue={(shares) => setStockCall({ ...stockCall, shares })} />
+        <DraftNumber label="替代可交付股数" aria="替代可交付股数" min={0} value={stockCall.deliverable} onValue={(deliverable) => setStockCall({ ...stockCall, deliverable })} />
+        <DraftNumber label="目标合约张数" aria="目标合约张数" min={0} value={stockCall.contracts} onValue={(contracts) => setStockCall({ ...stockCall, contracts })} />
+        <button type="button" onClick={() => {
+          const focus = symbol || snapshot.positions[0]?.symbol || "ALPHA";
+          const suggested = suggestReplacementContracts(stockCall.shares, stockCall.deliverable);
+          const applied = applyStockToCall(snapshot, book, focus, {
+            sharesToReduce: stockCall.shares,
+            contracts: stockCall.contracts,
+            deliverable: stockCall.deliverable,
+          });
+          portfolio.setError([...(suggested == null ? ["还不能给出建议张数。"] : [`按可交付股数，建议 ${suggested} 张。`]), ...applied.notes].join(" "));
+          if (applied.applied) void portfolio.savePlanned(applied.book);
+        }}>生成替代草稿</button>
+      </div>
+      <p className="pf-note">建议张数：{suggestReplacementContracts(stockCall.shares, stockCall.deliverable) ?? "空白，需要你填写可交付股数和减持股数"}</p>
+    </section>
     <p className="pf-note">交易模板只生成可编辑的腿，成交价和 IV 留空。预设只改情景参数。{PATH_SCOPE_NOTE}</p>
     <section className="pf-cards">
       <article className="pf-card"><span>券商快照估值</span><strong>{formatMoney(result.brokerMarketValue)}</strong><small>导入的标记市值</small></article>
@@ -177,8 +226,14 @@ export default function PlannerView() {
       <article className="pf-card" data-testid="historical-pnl"><span>历史浮盈亏</span><strong>{formatMoney(result.historicalUnrealized)}</strong><small>平仓也不会抹掉</small></article>
       <article className="pf-card"><span>交易成本</span><strong>{result.transactionCosts == null ? "未计算" : formatMoney(result.transactionCosts)}</strong><small>手续费 {formatMoney(result.fees)}</small></article>
       <article className="pf-card" data-testid="simulated-cash"><span>模拟现金余额</span><strong>{formatMoney(result.simulatedCash)}</strong><small>现金 {formatMoney(result.baselineCash)}，利息 {formatMoney(result.cashInterest)}，滑点 {formatMoney(result.explicitSlippage)}。不含购买力</small></article>
+      <article className="pf-card" data-testid="broker-nav"><span>券商净清算价值</span><strong>{formatMoney(result.brokerNav)}</strong><small>导入读数，不按理论价改写</small></article>
+      <article className="pf-card" data-testid="positions-plus-cash"><span>持仓市值 + 现金</span><strong>{formatMoney(result.positionsPlusCash)}</strong><small>券商持仓净市值加现金</small></article>
+      <article className="pf-card" data-testid="residual"><span>待核对差额</span><strong>{formatMoney(result.residual)}</strong><small>净值 − 持仓 − 现金。不是收益，也不是可交易资金</small></article>
+      <article className="pf-card"><span>{result.modelBaselineEquityComplete ? "模型基准口径" : "已定价腿的模型基准口径"}</span><strong>{formatMoney(result.modelBaselineEquity)}</strong><small>{result.modelBaselineEquityComplete ? "模型基准持仓 + 导入现金，不含模型与标记价差额" : "未定价的腿没有被当成 0，所以这不是完整净值，也不含差额"}</small></article>
+      <article className="pf-card"><span>{result.scenarioEquityComplete ? "情景口径" : "已定价腿的情景口径"}</span><strong>{formatMoney(result.scenarioEquity)}</strong><small>{result.scenarioEquityComplete ? "情景持仓理论值 + 模拟现金。差额没有加进来当收益" : "未定价的腿没有被当成 0。差额没有加进来当收益"}</small></article>
       <article className="pf-card"><span>情景保证金</span><strong>未计算</strong><small>没有官方保证金预览</small></article>
     </section>
+    <p className="pf-note">{CASH_INTEREST_NOTE}</p>
     <section className="pf-split">
       <div className="pf-panel">
         <h2>基准与拟调整</h2>
@@ -188,88 +243,99 @@ export default function PlannerView() {
             <tbody>
               {result.legs.map((leg) => {
                 const edit = editFor(leg.id, leg.quantityBaseline);
-                const isNew = book.newLegs.some((item) => item.id === leg.id);
+                const currentNew = book.newLegs.find((item) => item.id === leg.id);
+                const isNew = currentNew != null;
+                const scenarioIv = active.legIv.find((item) => item.positionId === leg.id)?.iv ?? null;
+                const manualBaseline = isNew ? currentNew?.iv ?? null : edit.manualBaselineIv ?? null;
+                const commitNewIdentity = (patch: { symbol?: string; right?: "call" | "put" | null; strike?: number | null; expiry?: string | null }) => {
+                  if (!currentNew) return { applied: false };
+                  const changed = replaceNewLegIdentity(book, leg.id, {
+                    symbol: patch.symbol ?? currentNew.symbol,
+                    right: patch.right === undefined ? currentNew.right : patch.right,
+                    strike: patch.strike === undefined ? currentNew.strike : patch.strike,
+                    expiry: patch.expiry === undefined ? currentNew.expiry : patch.expiry,
+                  }, currentNew.fillPrice == null ? null : closePrices[leg.id] ?? null, 0);
+                  portfolio.setError(changed.message);
+                  if (changed.applied) void portfolio.savePlanned(changed.book);
+                  return changed;
+                };
                 return <tr key={leg.id}>
-                  <td>{leg.label}<div>{leg.symbol} · {leg.kind === "option" ? `${leg.right === "call" ? "Call" : "Put"} ${leg.strike ?? "行权价未填"} ${leg.expiry ?? "到期未填"}` : leg.assetClass === "etf" ? "ETF 自身价格" : "股票"} · {directionLabel(leg.quantityApplied)}</div>
+                  <td>{leg.label}<div>{directionLabel(leg.quantityApplied)}{leg.assetClass === "etf" ? " · ETF 自身价格" : ""}</div>
+                    <input key={`${leg.id}-${leg.symbol}`} aria-label={`标的 ${leg.id}`} defaultValue={leg.symbol} onBlur={(event) => {
+                      const next = event.target.value.trim();
+                      if (!next || next === leg.symbol) return;
+                      if (isNew && currentNew && currentNew.kind !== "option") {
+                        saveNewLeg({ ...currentNew, symbol: next });
+                        return;
+                      }
+                      const changed = isNew ? commitNewIdentity({ symbol: next }) : leg.kind === "option" ? commitSnapshotIdentity(leg.id, { symbol: next }) : null;
+                      if (!isNew && leg.kind !== "option") {
+                        event.target.value = leg.symbol;
+                        portfolio.setError("正股标的来自导入快照，不能直接改名。");
+                      }
+                      if (changed && !changed.applied) event.target.value = leg.symbol;
+                    }} />
+                    {isNew && currentNew?.fillPrice != null && <DraftNumber aria={`平仓价 ${leg.id}`} placeholder="改身份前的平仓价" min={0} value={closePrices[leg.id] ?? null} onValue={(value) => setClosePrices({ ...closePrices, [leg.id]: value })} />}
+                    {leg.kind === "option" && <select aria-label={`权利 ${leg.id}`} value={leg.right ?? "call"} onChange={(event) => {
+                      const right = event.target.value === "put" ? "put" : "call";
+                      if (right === leg.right) return;
+                      if (isNew) commitNewIdentity({ right });
+                      else commitSnapshotIdentity(leg.id, { right });
+                    }}><option value="call">Call</option><option value="put">Put</option></select>}
                     {leg.kind === "option" && !isNew && <>
-                      <input aria-label={`行权价 ${leg.id}`} placeholder="行权价" defaultValue={leg.strike ?? ""} onBlur={(event) => {
-                        const strike = numberOrNull(event.target.value);
-                        const position = snapshot.positions.find((item) => item.id === leg.id);
-                        if (strike == null || position?.kind !== "option" || strike === position.strike) return;
-                        const changed = replaceSnapshotContract(book, position, { symbol: position.symbol, right: position.right, strike, expiry: position.expiry, quantity: position.quantity, quoteMultiplier: position.multiplier, deliverable: null }, edit.fillPrice, edit.fee);
-                        if (!changed.applied) portfolio.setError(changed.message);
-                        else { portfolio.setError(changed.message); void portfolio.savePlanned(changed.book); }
+                      <DraftNumber aria={`行权价 ${leg.id}`} placeholder="行权价" min={0} value={leg.strike} onValue={(strike) => {
+                        if (strike == null || strike === leg.strike) return;
+                        commitSnapshotIdentity(leg.id, { strike });
                       }} />
                       <input aria-label={`到期日 ${leg.id}`} type="date" defaultValue={leg.expiry ?? ""} onBlur={(event) => {
-                        const position = snapshot.positions.find((item) => item.id === leg.id);
-                        if (!event.target.value || position?.kind !== "option" || event.target.value === position.expiry) return;
-                        const changed = replaceSnapshotContract(book, position, { symbol: position.symbol, right: position.right, strike: position.strike, expiry: event.target.value, quantity: position.quantity, quoteMultiplier: position.multiplier, deliverable: null }, edit.fillPrice, edit.fee);
-                        if (!changed.applied) portfolio.setError(changed.message);
-                        else { portfolio.setError(changed.message); void portfolio.savePlanned(changed.book); }
+                        if (!event.target.value || event.target.value === leg.expiry) return;
+                        commitSnapshotIdentity(leg.id, { expiry: event.target.value });
                       }} />
                     </>}
-                    {isNew && leg.kind === "option" && <>
-                      <input aria-label={`新腿行权价 ${leg.id}`} placeholder="行权价" value={book.newLegs.find((item) => item.id === leg.id)?.strike ?? ""} onChange={(event) => {
-                        const current = book.newLegs.find((item) => item.id === leg.id);
-                        if (current) saveNewLeg({ ...current, strike: numberOrNull(event.target.value) });
+                    {isNew && leg.kind === "option" && currentNew && <>
+                      <DraftNumber aria={`新腿行权价 ${leg.id}`} placeholder="行权价" min={0} value={currentNew.strike} onValue={(strike) => {
+                        if (strike === currentNew.strike) return;
+                        commitNewIdentity({ strike });
                       }} />
-                      <input aria-label={`新腿到期 ${leg.id}`} type="date" value={book.newLegs.find((item) => item.id === leg.id)?.expiry ?? ""} onChange={(event) => {
-                        const current = book.newLegs.find((item) => item.id === leg.id);
-                        if (current) saveNewLeg({ ...current, expiry: event.target.value || null });
-                      }} />
+                      <input aria-label={`新腿到期 ${leg.id}`} type="date" value={currentNew.expiry ?? ""} onChange={(event) => commitNewIdentity({ expiry: event.target.value || null })} />
                     </>}
                     {leg.settlementNote && <div>{leg.settlementNote}</div>}</td>
                   <td>{formatQuantity(leg.quantityBaseline)}</td>
-                  <td>{isNew ? <input aria-label={`数量 ${leg.id}`} value={String(book.newLegs.find((item) => item.id === leg.id)?.quantity ?? leg.quantityRequested)} onChange={(event) => {
-                    const quantity = numberOrNull(event.target.value);
-                    const current = book.newLegs.find((item) => item.id === leg.id);
-                    if (quantity == null || !current) return;
-                    saveNewLeg({ ...current, quantity });
-                  }} /> : <input aria-label={`数量 ${leg.id}`} value={String(edit.quantity)} onChange={(event) => {
-                    const quantity = numberOrNull(event.target.value);
-                    if (quantity == null) return;
-                    saveEdit({ ...edit, quantity });
-                  }} />}</td>
-                  <td><input aria-label={`模拟成交价 ${leg.id}`} placeholder="成交假设" value={(isNew ? book.newLegs.find((item) => item.id === leg.id)?.fillPrice : edit.fillPrice) ?? ""} onChange={(event) => {
-                    const fillPrice = numberOrNull(event.target.value);
-                    if (isNew) {
-                      const current = book.newLegs.find((item) => item.id === leg.id);
-                      if (current) saveNewLeg({ ...current, fillPrice });
-                    } else saveEdit({ ...edit, fillPrice });
+                  <td>{isNew && currentNew
+                    ? <DraftNumber aria={`数量 ${leg.id}`} allowEmpty={false} value={currentNew.quantity} onValue={(quantity) => { if (quantity != null) saveNewLeg({ ...currentNew, quantity }); }} />
+                    : <DraftNumber aria={`数量 ${leg.id}`} allowEmpty={false} value={edit.quantity} onValue={(quantity) => { if (quantity != null) saveEdit({ ...edit, quantity }); }} />}</td>
+                  <td><DraftNumber aria={`模拟成交价 ${leg.id}`} placeholder="成交假设" min={0} value={isNew ? currentNew?.fillPrice : edit.fillPrice} onValue={(fillPrice) => {
+                    if (isNew && currentNew) saveNewLeg({ ...currentNew, fillPrice });
+                    else saveEdit({ ...edit, fillPrice });
                   }} /></td>
-                  <td><input aria-label={`费用 ${leg.id}`} value={String((isNew ? book.newLegs.find((item) => item.id === leg.id)?.fee : edit.fee) ?? 0)} onChange={(event) => {
-                    const fee = numberOrNull(event.target.value);
+                  <td><DraftNumber aria={`费用 ${leg.id}`} min={0} allowEmpty={false} value={isNew ? currentNew?.fee : edit.fee} onValue={(fee) => {
                     if (fee == null) return;
-                    if (isNew) {
-                      const current = book.newLegs.find((item) => item.id === leg.id);
-                      if (current) saveNewLeg({ ...current, fee });
-                    } else saveEdit({ ...edit, fee });
+                    if (isNew && currentNew) saveNewLeg({ ...currentNew, fee });
+                    else saveEdit({ ...edit, fee });
                   }} /></td>
                   <td>{leg.kind === "option" ? <>
-                    <input aria-label={`乘数 ${leg.id}`} placeholder="报价乘数" value={(isNew ? book.newLegs.find((item) => item.id === leg.id)?.multiplier : edit.multiplierOverride) ?? ""} onChange={(event) => {
-                      const multiplier = numberOrNull(event.target.value);
-                      if (isNew) {
-                        const current = book.newLegs.find((item) => item.id === leg.id);
-                        if (current) saveNewLeg({ ...current, multiplier });
-                      } else saveEdit({ ...edit, multiplierOverride: multiplier });
+                    <DraftNumber aria={`乘数 ${leg.id}`} placeholder="报价乘数" min={1e-9} value={isNew ? currentNew?.multiplier : edit.multiplierOverride} onValue={(multiplier) => {
+                      if (isNew && currentNew) saveNewLeg({ ...currentNew, multiplier });
+                      else saveEdit({ ...edit, multiplierOverride: multiplier });
                     }} />
-                    <input aria-label={`可交付股数 ${leg.id}`} placeholder="可交付股数" value={(isNew ? book.newLegs.find((item) => item.id === leg.id)?.deliverable : edit.deliverableOverride) ?? ""} onChange={(event) => {
-                      const deliverable = numberOrNull(event.target.value);
-                      if (isNew) {
-                        const current = book.newLegs.find((item) => item.id === leg.id);
-                        if (current) saveNewLeg({ ...current, deliverable });
-                      } else saveEdit({ ...edit, deliverableOverride: deliverable });
+                    <DraftNumber aria={`可交付股数 ${leg.id}`} placeholder="可交付股数" min={1e-9} value={isNew ? currentNew?.deliverable : edit.deliverableOverride} onValue={(deliverable) => {
+                      if (isNew && currentNew) saveNewLeg({ ...currentNew, deliverable });
+                      else saveEdit({ ...edit, deliverableOverride: deliverable });
                     }} />
                   </> : "—"}<div>{leg.multiplierNote}</div></td>
                   <td>{formatMoney(leg.brokerMark)}</td>
                   <td>{leg.modelNow == null ? "未计算" : formatMoney(leg.modelNow)}</td>
                   <td>{leg.modelScenario == null ? "未计算" : formatMoney(leg.modelScenario)}</td>
                   <td>{leg.scenarioIncrement == null ? "未计算" : formatMoney(leg.scenarioIncrement)}</td>
-                  <td>{leg.kind === "option" ? <>{leg.ivScenario == null ? "缺失" : `${(leg.ivScenario * 100).toFixed(1)}%`} · {IV_SOURCE_LABEL[leg.ivSource]}<input aria-label={`IV ${leg.id}`} placeholder="手动假设" value={active.legIv.find((item) => item.positionId === leg.id)?.iv ?? ""} onChange={(event) => {
-                    const iv = numberOrNull(event.target.value);
-                    const rest = active.legIv.filter((item) => item.positionId !== leg.id);
-                    updatePlan({ legIv: iv == null ? rest : [...rest, { positionId: leg.id, iv, source: "manual_assumption" }] });
-                  }} /></> : "—"}</td>
+                  <td>{leg.kind === "option" ? <>
+                    <div>基准 {leg.ivBaseline == null ? "缺失" : `${(leg.ivBaseline * 100).toFixed(1)}%`} · {IV_SOURCE_LABEL[leg.ivSource]}</div>
+                    {(leg.ivSource === "manual_assumption" || leg.ivSource === "unavailable") && <DraftNumber aria={`基准 IV ${leg.id}`} placeholder="基准假设" min={0} max={5} value={manualBaseline} onValue={(iv) => {
+                      if (isNew && currentNew) saveNewLeg({ ...currentNew, iv });
+                      else saveEdit({ ...edit, manualBaselineIv: iv });
+                    }} />}
+                    <div>情景 {scenarioIv == null ? "沿用基准" : `${(scenarioIv * 100).toFixed(1)}%`}</div>
+                    <DraftNumber aria={`情景 IV ${leg.id}`} placeholder="情景冲击" min={0} max={5} value={scenarioIv} onValue={(iv) => setScenarioIv(leg.id, iv)} />
+                  </> : "—"}</td>
                   <td>{isNew
                     ? <button type="button" onClick={() => void portfolio.savePlanned({ ...book, newLegs: book.newLegs.filter((item) => item.id !== leg.id) })}>移除</button>
                     : <button type="button" onClick={() => saveEdit({ ...edit, quantity: 0 })}>平仓</button>}
@@ -296,7 +362,7 @@ export default function PlannerView() {
             <DraftNumber label="现金利息" aria="现金利息" value={active.cashRate} onValue={(cashRate) => updatePlan({ cashRate })} />
             <DraftNumber label="滑点" aria="滑点" value={active.slippagePerShare} onValue={(slippagePerShare) => updatePlan({ slippagePerShare })} />
           </div>
-          <p className="pf-note">到期判断用美东 16:00，不因浏览器时区已经换日就视为到期。模型时点是假设，不会拿来填报价时间。</p>
+          <p className="pf-note">到期判断用美东 16:00，不因浏览器时区已经换日就视为到期。模型时点是假设，不会拿来填报价时间。{CASH_INTEREST_NOTE}</p>
         </section>
         <section className="pf-panel">
           <h2>标的假设</h2>
@@ -313,7 +379,7 @@ export default function PlannerView() {
               <DraftNumber label={item.assetClass === "etf" ? "ETF 自身目标价" : "目标价"} aria={`${item.symbol} 目标价`} value={assumption.targetPrice} onValue={(targetPrice) => write({ targetPrice })} />
               <DraftNumber label="涨跌幅" aria={`${item.symbol} 涨跌幅`} value={assumption.priceChange} onValue={(priceChange) => write({ priceChange, targetPrice: null })} />
               <DraftNumber label="股息率" aria={`${item.symbol} 股息率`} value={assumption.dividendYield} onValue={(dividendYield) => { if (dividendYield != null) write({ dividendYield }); }} />
-              {item.baselineSpot == null && <label>基准价格假设<input aria-label={`${item.symbol} 基准价格`} value={assumption.referencePrice ?? ""} onChange={(event) => write({ referencePrice: numberOrNull(event.target.value) })} /></label>}
+              {item.baselineSpot == null && <DraftNumber label="基准价格假设" aria={`${item.symbol} 基准价格`} min={0} value={assumption.referencePrice} onValue={(referencePrice) => write({ referencePrice })} />}
               <label>目标价滑块<input aria-label={`${item.symbol} 目标价滑块`} type="range" min={0} max={200} step={1} value={assumption.targetPrice ?? item.baselineSpot ?? 0} onChange={(event) => updatePlan(setSymbolTarget(active, item.symbol, Number(event.target.value)))} /></label>
               {[40, 60, 80, 112].map((price) => <button type="button" key={price} onClick={() => updatePlan(setSymbolTarget(active, item.symbol, price))}>{item.symbol} {price}</button>)}
               {result.legs.filter((leg) => leg.symbol === item.symbol && leg.expiry).map((leg) => <DraftNumber key={`${leg.id}-${leg.expiry}`} label={`到期价 ${leg.expiry}`} aria={`${item.symbol} ${leg.expiry} 到期价`} value={assumption.expiryPrices[leg.expiry ?? ""]} onValue={(price) => {
@@ -355,10 +421,40 @@ export default function PlannerView() {
         </table>
       </div>
     </section>
+    <section className="pf-panel">
+      <h2>持仓占比与盈亏贡献</h2>
+      <p className="pf-note">占比的分母是券商持仓市值加现金，另一列对照券商净清算价值。情景增量是未来理论相对模型基准的变化，不是模型减标记价，也没有把待核对差额算成收益。新腿没有券商市值，占比留空。</p>
+      <div className="pf-table-wrap">
+        <table className="pf-table">
+          <thead><tr><th>腿</th><th>券商市值</th><th>占持仓+现金</th><th>占净清算价值</th><th>情景增量</th><th>历史浮盈亏</th></tr></thead>
+          <tbody>
+            {holdingContributions(result).map((item) => <tr key={item.id}>
+              <td>{item.label}<div>{item.symbol}</div></td>
+              <td>{formatMoney(item.brokerValue)}</td>
+              <td>{item.weightOfPositionsAndCash == null ? "未计入" : `${(item.weightOfPositionsAndCash * 100).toFixed(2)}%`}</td>
+              <td>{item.weightOfBrokerNav == null ? "未计入" : `${(item.weightOfBrokerNav * 100).toFixed(2)}%`}</td>
+              <td>{item.scenarioIncrement == null ? "未计算" : formatMoney(item.scenarioIncrement)}</td>
+              <td>{item.historicalUnrealized == null ? "未知" : formatMoney(item.historicalUnrealized)}</td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+    </section>
     <section className="pf-split">
       <div className="pf-panel">
-        <h2>{symbol} 价格切片</h2>
-        <p className="pf-note">曲线是情景增量，不是路径比较。其他标的保持已设假设。</p>
+        <h2>价格切片</h2>
+        <div className="pf-inline">
+          <label>图表范围<select aria-label="图表范围" value={chartScope} onChange={(event) => setChartScope(event.target.value as typeof chartScope)}>
+            <option value="portfolio">全组合</option>
+            <option value="underlying">当前标的</option>
+            <option value="leg">单腿</option>
+          </select></label>
+          {chartScope === "leg" && <label>腿<select aria-label="图表腿" value={scopeLegId} onChange={(event) => setScopeLegId(event.target.value)}>
+            <option value="">选择</option>
+            {result.legs.map((leg) => <option key={leg.id} value={leg.id}>{leg.symbol} {leg.label}</option>)}
+          </select></label>}
+        </div>
+        <p className="pf-note">两条线都包含工作簿里的新腿。灰线只用基准 IV，蓝线保留情景 IV。其他标的保持已设假设。这不是路径比较，也不是模型减标记价。</p>
         <div style={{ width: "100%", height: 260 }}>
           <ResponsiveContainer width="100%" height="100%">
             <LineChart data={curve}>
@@ -369,8 +465,8 @@ export default function PlannerView() {
                 const number = typeof value === "number" ? value : Number(value);
                 return Number.isFinite(number) ? formatMoney(number) : "未计算";
               }} />
-              <Line type="monotone" dataKey="baselinePnl" name="基准组合" stroke="#8b98a5" dot={false} connectNulls={false} />
-              <Line type="monotone" dataKey="adjustedPnl" name="调整后" stroke="#4ea1ff" dot={false} connectNulls={false} />
+              <Line type="monotone" dataKey="baselinePnl" name="基准 IV" stroke="#8b98a5" dot={false} connectNulls={false} />
+              <Line type="monotone" dataKey="adjustedPnl" name="含情景 IV" stroke="#4ea1ff" dot={false} connectNulls={false} />
             </LineChart>
           </ResponsiveContainer>
         </div>

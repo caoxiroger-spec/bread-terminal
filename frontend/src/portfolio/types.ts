@@ -134,6 +134,11 @@ export interface BookEdit {
   multiplierOverride: number | null;
   /** 每张合约可交付股数。空着表示快照没有单列。 */
   deliverableOverride?: number | null;
+  /**
+   * 没有券商 IV、也无法从报价反推时，用户给的基准波动率。
+   * 情景冲击写在方案的 legIv，不能写到这里来把基准一起改掉。
+   */
+  manualBaselineIv?: number | null;
 }
 
 export interface NewLeg {
@@ -152,7 +157,13 @@ export interface NewLeg {
   multiplier: number | null;
   /** 每张合约可交付股数，独立于报价乘数。 */
   deliverable?: number | null;
+  /** 基准波动率假设。情景 IV 不写在这里。 */
   iv: number | null;
+  /** 身份变更前已成交的开仓数量。未平仓时不使用。 */
+  openedQuantity?: number | null;
+  /** 平掉这条新腿的成交假设。空着表示还没平。 */
+  closeFill?: number | null;
+  closeFee?: number | null;
 }
 
 export interface TradeFill {

@@ -133,11 +133,8 @@ export function applyTemplate(snapshot: ImportedSnapshot, book: PlannedBook, tem
     return { book: { ...book, edits }, notes };
   }
   if (template === "stock-to-far-call") {
-    const edits = equity ? book.edits.filter((edit) => edit.positionId !== equity.id) : book.edits.slice();
-    if (equity) edits.push({ positionId: equity.id, quantity: 0, fillPrice: null, fee: 0, multiplierOverride: null, deliverableOverride: null });
-    const leg = blankOption(symbol, "call", Math.max(equity?.quantity ?? 1, 1), `${symbol} 远期认购替代`);
-    notes.push("正股平仓和远期认购都还没有成交价。");
-    return { book: { ...book, edits, newLegs: [...book.newLegs, leg] }, notes };
+    notes.push("远期 Call 替代正股要单独填写减持股数和目标张数。不会把全部正股换成同样数量的合约，也不会在这里执行。");
+    return { book, notes };
   }
   if (template === "bull-call-spread") {
     const long = blankOption(symbol, "call", 1, `${symbol} 牛市价差多头`);
@@ -176,6 +173,106 @@ export function applyTemplate(snapshot: ImportedSnapshot, book: PlannedBook, tem
   const leg = blankOption(symbol, "put", 1, `${symbol} 保护认沽`);
   notes.push("保护认沽的行权价、乘数、IV 和成交价都留空。");
   return { book: { ...book, newLegs: [...book.newLegs, leg] }, notes };
+}
+
+export interface StockToCallChoice {
+  sharesToReduce: number | null;
+  contracts: number | null;
+  deliverable: number | null;
+}
+
+/** 有可交付股数时，建议张数 = 减持股数 / 可交付股数。不知道可交付股数就不建议，避免把股数当成张数。 */
+export function suggestReplacementContracts(shares: number | null, deliverable: number | null): number | null {
+  if (shares == null || deliverable == null || !(shares > 0) || !(deliverable > 0)) return null;
+  const contracts = shares / deliverable;
+  return Number.isFinite(contracts) && contracts > 0 ? contracts : null;
+}
+
+/**
+ * 只生成草稿：减掉填写的股数，并新增填写的认购张数。
+ * 张数 × 可交付股数大于减持股数时不执行。成交价保持空白。
+ */
+export function applyStockToCall(
+  snapshot: ImportedSnapshot,
+  book: PlannedBook,
+  symbol: string,
+  choice: StockToCallChoice,
+): { book: PlannedBook; applied: boolean; notes: string[] } {
+  const equity = equityOf(snapshot, symbol);
+  if (!equity || !(equity.quantity > 0)) {
+    return { book, applied: false, notes: [`${symbol} 没有可减少的正股。未生成认购，也没有虚构价格。`] };
+  }
+  const shares = choice.sharesToReduce;
+  const contracts = choice.contracts;
+  const deliverable = choice.deliverable;
+  if (shares == null || !(shares > 0) || shares > equity.quantity + 1e-9) {
+    return { book, applied: false, notes: ["请填写要减少的股数，且不能超过现有正股。未执行。"] };
+  }
+  if (deliverable == null || !(deliverable > 0) || contracts == null || !(contracts > 0)) {
+    return { book, applied: false, notes: ["请填写可交付股数和目标张数。没有可交付股数时不自动建议张数。未执行。"] };
+  }
+  if (contracts * deliverable > shares + 1e-6) {
+    return { book, applied: false, notes: ["目标张数乘可交付股数大于减持股数，会放大敞口。未执行。"] };
+  }
+  const edits = book.edits.filter((edit) => edit.positionId !== equity.id);
+  edits.push({
+    positionId: equity.id,
+    quantity: equity.quantity - shares,
+    fillPrice: null,
+    fee: 0,
+    multiplierOverride: null,
+    deliverableOverride: null,
+  });
+  const leg = blankOption(symbol, "call", contracts, `${symbol} 远期认购替代部分正股`);
+  leg.deliverable = deliverable;
+  return {
+    book: { ...book, edits, newLegs: [...book.newLegs, leg] },
+    applied: true,
+    notes: ["已生成草稿。正股和认购的成交价都是空的，未填有效报价不会执行，也没有把股数直接写成张数。"],
+  };
+}
+
+/** 新腿改标的或 Call/Put。未成交可直接改。已成交必须另给平仓价，旧腿按开仓和平仓两条现金保留。 */
+export function replaceNewLegIdentity(
+  book: PlannedBook,
+  legId: string,
+  next: { symbol: string; right: "call" | "put" | null; strike: number | null; expiry: string | null },
+  closeFill: number | null,
+  closeFee: number,
+): { book: PlannedBook; applied: boolean; message: string } {
+  const current = book.newLegs.find((leg) => leg.id === legId);
+  if (!current) return { book, applied: false, message: "没有这条新腿。" };
+  const same = current.symbol === next.symbol && current.right === next.right && current.strike === next.strike && current.expiry === next.expiry;
+  if (same) return { book, applied: false, message: "合约身份没有变化。" };
+  if (current.fillPrice == null) {
+    const newLegs = book.newLegs.map((leg) => leg.id === legId ? { ...leg, symbol: next.symbol, right: next.right, strike: next.strike, expiry: next.expiry } : leg);
+    return { book: { ...book, newLegs }, applied: true, message: "这条新腿还没有成交，身份已改，没有产生现金。" };
+  }
+  if (closeFill == null || !Number.isFinite(closeFee) || closeFee < 0) {
+    return { book, applied: false, message: "未输入平仓成交价，合约身份未改。不会靠改标的或 Call/Put 抹掉已模拟的开仓。" };
+  }
+  const closed: NewLeg = {
+    ...current,
+    quantity: 0,
+    openedQuantity: current.openedQuantity ?? current.quantity,
+    closeFill,
+    closeFee,
+  };
+  const opened: NewLeg = {
+    ...blankOption(next.symbol, next.right ?? "call", current.openedQuantity ?? current.quantity, `${next.symbol} 身份变更后的新腿`),
+    right: next.right,
+    strike: next.strike,
+    expiry: next.expiry,
+    multiplier: current.multiplier,
+    deliverable: current.deliverable ?? null,
+    iv: null,
+    fillPrice: null,
+  };
+  return {
+    book: { ...book, newLegs: book.newLegs.map((leg) => leg.id === legId ? closed : leg).concat(opened) },
+    applied: true,
+    message: "原新腿按开仓价和平仓价两边入账，新合约另开且成交价留空。",
+  };
 }
 
 export function setSymbolTarget(plan: ScenarioPlan, symbol: string, targetPrice: number | null): ScenarioPlan {

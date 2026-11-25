@@ -11,6 +11,9 @@ import type {
   UnderlyingAssumption,
 } from "../types";
 import { PATH_SCOPE_NOTE } from "../types";
+
+export const CASH_INTEREST_NOTE =
+  "现金利息只按导入时的现金余额 × 年化利率 × 基准到情景的年化时间。期间交易和交割收到或付出的现金不分段计息，因为这些现金流没有单独的起息时点。这不是账户的实际利息。";
 import { intrinsicValue, priceEquityOption, type OptionPrice } from "./crr";
 import { baselineIv } from "./iv";
 
@@ -105,6 +108,17 @@ export interface Evaluation {
   tradeCash: number;
   simulatedCash: number | null;
   residual: number | null;
+  /** 券商净清算价值。不因模型理论价改写。 */
+  brokerNav: number | null;
+  /** 券商持仓市值 + 现金。缺市值时为空，不用净值去填。 */
+  positionsPlusCash: number | null;
+  /** 模型基准持仓理论值 + 导入现金。不含模型与标记价的差额。 */
+  modelBaselineEquity: number | null;
+  modelBaselineEquityComplete: boolean;
+  /** 情景持仓理论值 + 模拟现金。差额不算收益。 */
+  scenarioEquity: number | null;
+  scenarioEquityComplete: boolean;
+  cashInterestNote: string;
   legs: LegResult[];
   trades: TradeResult[];
   underlyings: UnderlyingRisk[];
@@ -265,7 +279,7 @@ function buildWorkings(snapshot: ImportedSnapshot, book: PlannedBook | null, err
       premium: position.kind === "option" ? position.premium : null,
       historicalUnrealized: position.unrealizedPnl,
       brokerValue: position.marketValue,
-      manualIv: null,
+      manualIv: edit?.manualBaselineIv ?? null,
       blocked,
     });
     if (requested !== position.quantity) {
@@ -289,12 +303,14 @@ function buildWorkings(snapshot: ImportedSnapshot, book: PlannedBook | null, err
   }
   for (const leg of book?.newLegs ?? []) {
     const multiplier = leg.kind === "equity" ? 1 : leg.multiplier;
+    const identityClosed = leg.fillPrice != null && leg.closeFill != null && leg.openedQuantity != null && leg.openedQuantity !== 0;
     let applied = 0;
     let blocked: string | null = null;
-    if (leg.fillPrice == null) blocked = "未输入模拟成交价。不会虚构可成交价。";
-    else if (leg.kind === "option" && (multiplier == null || multiplier <= 0)) blocked = "新期权必须填写乘数，不会默认 100。";
+    if (leg.kind === "option" && (multiplier == null || multiplier <= 0)) blocked = "新期权必须填写乘数，不会默认 100。";
     else if (leg.kind === "option" && (leg.right == null || leg.strike == null || leg.expiry == null)) blocked = "新期权缺少方向、行权价或到期日。";
     else if (!Number.isFinite(leg.fee) || leg.fee < 0) blocked = "费用无效。";
+    else if (identityClosed) applied = 0;
+    else if (leg.fillPrice == null) blocked = "未输入模拟成交价。不会虚构可成交价。";
     else applied = leg.quantity;
     if (blocked) errors.push(`${leg.symbol} 新腿：${blocked}`);
     const synthetic = optionFromNew(leg);
@@ -327,17 +343,26 @@ function buildWorkings(snapshot: ImportedSnapshot, book: PlannedBook | null, err
       manualIv: leg.iv,
       blocked,
     });
+    const closeFee = leg.closeFee ?? 0;
+    const openedQty = identityClosed ? leg.openedQuantity ?? 0 : applied;
+    const cashflow = blocked || multiplier == null || leg.fillPrice == null
+      ? 0
+      : identityClosed
+        ? -leg.fillPrice * openedQty * multiplier - leg.fee + leg.closeFill! * openedQty * multiplier - closeFee
+        : applied !== 0
+          ? -leg.fillPrice * applied * multiplier - leg.fee
+          : 0;
     trades.push({
       id: leg.id,
       symbol: leg.symbol,
       label: leg.description || `${leg.symbol} 新腿`,
-      quantityBefore: 0,
+      quantityBefore: identityClosed ? openedQty : 0,
       quantityAfter: applied,
-      fillPrice: leg.fillPrice,
+      fillPrice: identityClosed ? leg.closeFill ?? null : leg.fillPrice,
       multiplier,
-      fee: applied === 0 ? 0 : leg.fee,
-      cashflow: applied !== 0 && leg.fillPrice != null && multiplier != null ? -leg.fillPrice * applied * multiplier - leg.fee : 0,
-      applied: applied !== 0,
+      fee: identityClosed ? leg.fee + closeFee : applied === 0 ? 0 : leg.fee,
+      cashflow,
+      applied: identityClosed || applied !== 0,
       message: blocked,
     });
   }
@@ -436,6 +461,9 @@ export function evaluate(snapshot: ImportedSnapshot, book: PlannedBook | null, p
     "杠杆 ETF 只使用你为该 ETF 填写的自身价格，不会把指数涨幅乘杠杆倍数。",
     PATH_SCOPE_NOTE,
     "压力指派只结算被点名的空头短腿，不会自动行权其他腿，也不是指派概率。",
+    "情景 IV 是冲击，不改写基准 IV。没有券商 IV、也无法反推时，基准只用腿上或调仓上的手动基准假设。",
+    CASH_INTEREST_NOTE,
+    "预计净值同时保留两个口径：券商净清算价值及其待核对差额，以及持仓市值加现金。模型与标记价的差额不是收益，不加进任何一个净值。",
   ];
   const residualView = reconciliationResidual(snapshot);
   const start = parseEastern(plan.baselineDate, plan.baselineTime);
@@ -466,24 +494,22 @@ export function evaluate(snapshot: ImportedSnapshot, book: PlannedBook | null, p
     const expiry = optionExpiryInstant(working.expiry);
     const timeNow = start == null || expiry == null ? 0 : yearFractionMs(start, expiry);
     const dividend = assumptionFor(plan, working.symbol)?.dividendYield ?? 0;
-    const manual = plan.legIv.find((item) => item.positionId === working.id && item.source === "manual_assumption")?.iv ?? working.manualIv;
+    const scenarioOverride = plan.legIv.find((item) => item.positionId === working.id && item.source === "manual_assumption" && item.iv != null)?.iv ?? null;
     const resolved = baselineIv({
       position: working.position,
-      manualIv: manual,
+      manualIv: working.manualIv,
       spot: spotNow.get(working.symbol) ?? null,
       rate: plan.rate,
       dividendYield: dividend,
       timeYears: Math.max(0, timeNow),
       spotQuoteTime: equityQuote(snapshot, working.symbol),
     });
-    const scenarioOverride = plan.legIv.find((item) => item.positionId === working.id && item.source === "manual_assumption" && item.iv != null)?.iv ?? null;
     const scenarioIv = scenarioOverride ?? resolved.iv;
-    const source: IvSource = scenarioOverride != null ? "manual_assumption" : resolved.source;
     ivResolved.set(working.id, {
       base: resolved.iv,
       scenario: scenarioIv,
-      source,
-      note: scenarioOverride != null ? "手动假设" : resolved.note,
+      source: resolved.source,
+      note: scenarioOverride != null ? `${resolved.note}。情景 IV 另计，不改写基准。` : resolved.note,
     });
     if (resolved.iv !== scenarioIv) zeroShock = false;
   }
@@ -752,6 +778,13 @@ export function evaluate(snapshot: ImportedSnapshot, book: PlannedBook | null, p
     tradeCash,
     simulatedCash,
     residual: residualView.residual,
+    brokerNav: snapshot.account.netLiquidation,
+    positionsPlusCash: residualView.positionValue != null && baselineCash != null ? residualView.positionValue + baselineCash : null,
+    modelBaselineEquity: baselineCash != null ? modelBaseline + baselineCash : null,
+    modelBaselineEquityComplete: baselineComplete && baselineCash != null,
+    scenarioEquity: simulatedCash != null ? modelScenario + simulatedCash : null,
+    scenarioEquityComplete: scenarioComplete && simulatedCash != null,
+    cashInterestNote: CASH_INTEREST_NOTE,
     legs,
     trades,
     underlyings,
@@ -765,4 +798,47 @@ export function evaluate(snapshot: ImportedSnapshot, book: PlannedBook | null, p
 
 export function positionSpot(snapshot: ImportedSnapshot, plan: ScenarioPlan, symbol: string): number | null {
   return equityMark(snapshot, symbol) ?? assumptionFor(plan, symbol)?.referencePrice ?? null;
+}
+
+export type ChartScope =
+  | { kind: "portfolio" }
+  | { kind: "underlying"; symbol: string }
+  | { kind: "leg"; legId: string };
+
+/** 图表范围只挑选已经算好的腿，不另换一套基准或情景。 */
+export function scopedIncrement(result: Evaluation, scope: ChartScope): number | null {
+  if (scope.kind === "portfolio") return result.scenarioIncrement;
+  const legs = scope.kind === "leg"
+    ? result.legs.filter((leg) => leg.id === scope.legId)
+    : result.legs.filter((leg) => leg.symbol === scope.symbol);
+  if (legs.length === 0) return null;
+  if (legs.some((leg) => leg.quantityApplied !== 0 && leg.scenarioIncrement == null)) return null;
+  return legs.reduce((sum, leg) => sum + (leg.scenarioIncrement ?? 0), 0);
+}
+
+export interface HoldingContribution {
+  id: string;
+  symbol: string;
+  label: string;
+  brokerValue: number | null;
+  weightOfPositionsAndCash: number | null;
+  weightOfBrokerNav: number | null;
+  scenarioIncrement: number | null;
+  historicalUnrealized: number | null;
+}
+
+/** 占比用券商市值。情景增量单独列出，不用模型减标记价充当盈亏。 */
+export function holdingContributions(result: Evaluation): HoldingContribution[] {
+  const denominator = result.positionsPlusCash;
+  const nav = result.brokerNav;
+  return result.legs.map((leg) => ({
+    id: leg.id,
+    symbol: leg.symbol,
+    label: leg.label,
+    brokerValue: leg.brokerValue,
+    weightOfPositionsAndCash: leg.brokerValue != null && denominator != null && denominator !== 0 ? leg.brokerValue / denominator : null,
+    weightOfBrokerNav: leg.brokerValue != null && nav != null && nav !== 0 ? leg.brokerValue / nav : null,
+    scenarioIncrement: leg.scenarioIncrement,
+    historicalUnrealized: leg.historicalUnrealized,
+  }));
 }

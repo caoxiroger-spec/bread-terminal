@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decimalDraft } from "../money";
+import { commitDecimal, decimalDraft } from "../money";
 import { createPlan, emptyBook, syntheticSnapshot } from "../synthetic";
 import { evaluate } from "../model/evaluate";
 import { applyTemplate, replaceSnapshotContract, setSymbolTarget } from "../model/ledger";
@@ -12,6 +12,11 @@ describe("decimal entry", () => {
     expect(decimalDraft("0.02")).toEqual({ accept: true, value: 0.02, complete: true });
     expect(decimalDraft("")).toEqual({ accept: true, value: null, complete: true });
     expect(decimalDraft("abc").accept).toBe(false);
+    expect(decimalDraft("-1.5e-1")).toMatchObject({ accept: true, complete: true, value: -0.15 });
+    const dotted = commitDecimal("0.");
+    expect(dotted.ok ? dotted.value : null).toBe(0);
+    expect(commitDecimal("1e-3")).toEqual({ ok: true, value: 0.001 });
+    expect(commitDecimal("-2", { min: 0 }).ok).toBe(false);
   });
 });
 

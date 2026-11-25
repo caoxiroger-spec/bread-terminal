@@ -87,6 +87,13 @@ describe("planner interactions", () => {
     nav.pathname = "/portfolio/planner";
     await act(async () => { render(<PlannerView />); });
     expect(await screen.findByTestId("scenario-increment")).toHaveTextContent("$0.00");
+    expect(screen.getByTestId("broker-nav")).toBeInTheDocument();
+    expect(screen.getByTestId("positions-plus-cash")).toBeInTheDocument();
+    expect(screen.getByTestId("residual")).toHaveTextContent("待核对差额");
+    expect(screen.getByLabelText("图表范围")).toBeInTheDocument();
+    expect(screen.getByLabelText("标的 opt-alpha-put")).toBeInTheDocument();
+    expect(screen.getByLabelText("权利 opt-alpha-put")).toBeInTheDocument();
+    expect(screen.getAllByText(/不分段计息/).length).toBeGreaterThan(0);
     expect(screen.getByText(/第一版路径/)).toBeInTheDocument();
     expect(screen.getByText("情景保证金").parentElement).toHaveTextContent("未计算");
     await act(async () => { fireEvent.click(screen.getByRole("button", { name: "价格 +10%" })); });
@@ -104,7 +111,11 @@ describe("planner interactions", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("不会虚构可成交价");
     expect(screen.getByTestId("historical-pnl")).toHaveTextContent(before ?? "");
     await act(async () => {
-      fireEvent.change(screen.getByLabelText("模拟成交价 opt-alpha-put"), { target: { value: "1" } });
+      const fill = screen.getByLabelText("模拟成交价 opt-alpha-put");
+      fireEvent.change(fill, { target: { value: "0." } });
+      expect((fill as HTMLInputElement).value).toBe("0.");
+      fireEvent.change(fill, { target: { value: "1" } });
+      fireEvent.blur(fill);
     });
     await waitFor(() => expect(screen.getByTestId("simulated-cash")).toHaveTextContent("$40,100.00"));
     expect(screen.getByTestId("historical-pnl")).toHaveTextContent(before ?? "");

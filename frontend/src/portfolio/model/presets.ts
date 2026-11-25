@@ -1,6 +1,7 @@
 import { addCalendarMonths, optionExpiryInstant, parseEastern, yearFractionMs } from "../eastern";
-import type { ImportedSnapshot, ScenarioPlan } from "../types";
+import type { ImportedSnapshot, PlannedBook, ScenarioPlan } from "../types";
 import { baselineIv } from "./iv";
+import { listedOptions } from "./subjects";
 
 export type PresetId =
   | "unchanged"
@@ -57,8 +58,8 @@ function spotOf(snapshot: ImportedSnapshot, plan: ScenarioPlan, symbol: string):
   return plan.underlyings.find((item) => item.symbol === symbol)?.referencePrice ?? null;
 }
 
-/** 预设只改情景参数，不填写成交价，也不碰原始快照。 */
-export function applyPreset(plan: ScenarioPlan, preset: PresetId, snapshot: ImportedSnapshot): { plan: ScenarioPlan; notes: string[] } {
+/** 预设只改情景参数，不填写成交价，也不碰原始快照。book 用来把新腿的基准 IV 算进情景冲击。 */
+export function applyPreset(plan: ScenarioPlan, preset: PresetId, snapshot: ImportedSnapshot, book: PlannedBook | null = null): { plan: ScenarioPlan; notes: string[] } {
   const notes = ["预设只生成可编辑的模拟方案，不会填写模拟成交价，也不会虚构可成交价。"];
   const next: ScenarioPlan = structuredClone(plan);
   if (preset === "unchanged") {
@@ -89,30 +90,29 @@ export function applyPreset(plan: ScenarioPlan, preset: PresetId, snapshot: Impo
   const points = preset === "iv-down" ? -0.05 : 0.05;
   const start = parseEastern(next.baselineDate, next.baselineTime);
   next.legIv = next.legIv.filter((item) => item.source !== "manual_assumption");
-  for (const position of snapshot.positions) {
-    if (position.kind !== "option") continue;
-    const expiry = optionExpiryInstant(position.expiry);
+  for (const subject of listedOptions(snapshot, book)) {
+    const expiry = optionExpiryInstant(subject.expiry);
     const time = start == null || expiry == null ? 0 : Math.max(0, yearFractionMs(start, expiry));
-    const dividend = next.underlyings.find((item) => item.symbol === position.symbol)?.dividendYield ?? 0;
+    const dividend = next.underlyings.find((item) => item.symbol === subject.symbol)?.dividendYield ?? 0;
     const resolved = baselineIv({
-      position,
-      manualIv: null,
-      spot: spotOf(snapshot, next, position.symbol),
+      position: subject.position,
+      manualIv: subject.manualBaselineIv,
+      spot: spotOf(snapshot, next, subject.symbol),
       rate: next.rate,
       dividendYield: dividend,
       timeYears: time,
-      spotQuoteTime: snapshot.positions.find((item) => item.kind === "equity" && item.symbol === position.symbol)?.quoteTime ?? null,
+      spotQuoteTime: snapshot.positions.find((item) => item.kind === "equity" && item.symbol === subject.symbol)?.quoteTime ?? null,
     });
     if (resolved.iv == null) {
-      notes.push(`${position.symbol} ${position.expiry} 的 IV 缺失，预设不虚构波动率。`);
+      notes.push(`${subject.symbol} ${subject.expiry} 的基准 IV 缺失，预设不虚构波动率，也不把情景冲击写回基准。`);
       continue;
     }
     const iv = resolved.iv + points;
     if (iv <= 0) {
-      notes.push(`${position.symbol} ${position.expiry} 下调后 IV 不是正数，这条没有写入。`);
+      notes.push(`${subject.symbol} ${subject.expiry} 下调后 IV 不是正数，这条没有写入。`);
       continue;
     }
-    next.legIv.push({ positionId: position.id, iv, source: "manual_assumption" });
+    next.legIv.push({ positionId: subject.id, iv, source: "manual_assumption" });
   }
   notes.push(points < 0 ? "IV 下调 5 个百分点，并标成手动假设。" : "IV 上调 5 个百分点，并标成手动假设。");
   return { plan: next, notes };

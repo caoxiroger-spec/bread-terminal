@@ -12,6 +12,24 @@ export function decimalDraft(text: string): { accept: boolean; value: number | n
   return { accept: true, value: null, complete: false };
 }
 
+/** 离开输入框时再解析。半截的 0. 在输入过程中不能当成空值。 */
+export function commitDecimal(text: string, range?: { min?: number; max?: number }): { ok: true; value: number | null } | { ok: false } {
+  const trimmed = text.trim();
+  if (trimmed === "") return { ok: true, value: null };
+  const draft = decimalDraft(trimmed);
+  let value: number | null = null;
+  if (draft.complete && draft.value != null) value = draft.value;
+  else if (draft.accept && /\d\.$/.test(trimmed)) {
+    const head = Number(trimmed.slice(0, -1));
+    if (!Number.isFinite(head)) return { ok: false };
+    value = head;
+  } else return { ok: false };
+  if (value == null || !Number.isFinite(value)) return { ok: false };
+  if (range?.min != null && value < range.min) return { ok: false };
+  if (range?.max != null && value > range.max) return { ok: false };
+  return { ok: true, value };
+}
+
 export function asFinite(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
