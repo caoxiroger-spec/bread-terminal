@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
-import { LayoutDashboard, Star, BarChart3, Search, Bot, FileText, PieChart, Scale, LineChart, Newspaper, Download, Bell, FlaskConical, Database, Settings, PanelLeftClose } from "lucide-react";
+import { LayoutDashboard, Star, BarChart3, Search, Bot, FileText, PieChart, Newspaper, Bell, FlaskConical, Database, Settings, PanelLeftClose, Wallet } from "lucide-react";
 import { getDefaultTicker, setDefaultTicker } from "@/utils/ticker";
 
 export default function Sidebar() {
@@ -26,6 +26,7 @@ export default function Sidebar() {
   const groups = [
     { title: "", items: [
       ["Dashboard", LayoutDashboard, "/"], ["Watchlist", Star, "/watchlist"],
+      ["Portfolio", Wallet, "/portfolio"],
       ["Markets", BarChart3, "/markets"], ["Screener", Search, "/screener"],
       ["AI Research", Bot, `/company/${t}/ai`],
     ] },
@@ -47,8 +48,10 @@ export default function Sidebar() {
       <nav className="sidebar-navigation">{groups.map((group) => <div className="nav-group" key={group.title}>
         {group.title && <div className="nav-group-title">{group.title}</div>}
         {group.items.map(([label, Icon, href]) => {
-          const desiredView = String(href).includes("?") ? new URLSearchParams(String(href).split("?")[1]).get("view") : null;
-          const active = desiredView ? pathname === "/" && search.get("view") === desiredView : href === "/" ? pathname === "/" && !search.get("view") : decodeURIComponent(pathname) === decodeURIComponent(String(href));
+          const hrefText = String(href);
+          const desiredView = hrefText.includes("?") ? new URLSearchParams(hrefText.split("?")[1]).get("view") : null;
+          const decodedPath = decodeURIComponent(pathname);
+          const active = desiredView ? pathname === "/" && search.get("view") === desiredView : hrefText === "/" ? pathname === "/" && !search.get("view") : hrefText === "/portfolio" ? decodedPath === "/portfolio" || decodedPath.startsWith("/portfolio/") : decodedPath === decodeURIComponent(hrefText);
           const NavIcon = Icon as typeof Star;
           return <Link key={String(label)} href={String(href)} onClick={label === "Forecast" ? () => setDefaultTicker(currentTicker) : undefined} className={`nav-item ${active ? "active" : ""}`} aria-current={active ? "page" : undefined}><NavIcon size={15} /><span>{String(label)}</span></Link>;
         })}

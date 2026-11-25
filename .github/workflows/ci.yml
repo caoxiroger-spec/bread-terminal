@@ -56,6 +56,7 @@ jobs:
           git diff --exit-code -- tsconfig.json
       - name: Upload frontend test report
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: frontend-test-results
@@ -92,6 +93,7 @@ jobs:
           -m "not live_network" -ra --junitxml=test-results/pytest.xml
       - name: Upload backend test report (including skips)
         if: ${{ !cancelled() }}
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: backend-test-results
