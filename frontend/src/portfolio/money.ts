@@ -1,5 +1,17 @@
 import type { ImportedSnapshot, MultiplierSource, OptionPosition, Position } from "./types";
 
+/** 小数输入的中间态。0. 不能当成空值写回，否则输入框会被清掉。 */
+export function decimalDraft(text: string): { accept: boolean; value: number | null; complete: boolean } {
+  if (text.trim() === "") return { accept: true, value: null, complete: true };
+  if (!/^[+-]?\d*\.?\d*(?:[eE][+-]?\d*)?$/.test(text)) return { accept: false, value: null, complete: false };
+  if (text.endsWith(".") || /[eE][+-]?$/.test(text)) return { accept: true, value: null, complete: false };
+  if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(text)) {
+    const value = Number(text);
+    return Number.isFinite(value) ? { accept: true, value, complete: true } : { accept: false, value: null, complete: false };
+  }
+  return { accept: true, value: null, complete: false };
+}
+
 export function asFinite(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }

@@ -8,15 +8,28 @@ import { evaluate } from "@/portfolio/model/evaluate";
 import { priceIvGrid, priceTimeGrid, spotCurve } from "@/portfolio/model/grids";
 import { applyTemplate, replaceSnapshotContract, setSymbolTarget, TEMPLATES } from "@/portfolio/model/ledger";
 import { applyPreset, PRESETS } from "@/portfolio/model/presets";
-import { directionLabel, formatMoney, formatQuantity, newId } from "@/portfolio/money";
+import { decimalDraft, directionLabel, formatMoney, formatQuantity, newId } from "@/portfolio/money";
 import type { BookEdit, NewLeg, ScenarioPlan } from "@/portfolio/types";
 import { IV_SOURCE_LABEL, PATH_SCOPE_NOTE } from "@/portfolio/types";
 import { usePortfolio } from "./usePortfolio";
 
 function numberOrNull(value: string): number | null {
-  if (value.trim() === "") return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
+  const draft = decimalDraft(value);
+  return draft.complete ? draft.value : null;
+}
+
+function DraftNumber({ label, aria, value, onValue }: { label: string; aria: string; value: number | null | undefined; onValue: (value: number | null) => void }) {
+  const [text, setText] = useState(value == null ? "" : String(value));
+  const [focused, setFocused] = useState(false);
+  useEffect(() => {
+    if (!focused) setText(value == null ? "" : String(value));
+  }, [focused, value]);
+  return <label>{label}<input aria-label={aria} value={text} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)} onChange={(event) => {
+    const draft = decimalDraft(event.target.value);
+    if (!draft.accept) return;
+    setText(event.target.value);
+    if (draft.complete) onValue(draft.value);
+  }} /></label>;
 }
 
 export default function PlannerView() {
@@ -279,12 +292,9 @@ export default function PlannerView() {
             <label>模型基准时刻（美东）<input aria-label="模型基准时刻" type="time" value={active.baselineTime} onChange={(event) => updatePlan({ baselineTime: event.target.value })} /></label>
             <label>情景日<input aria-label="情景日" type="date" value={active.scenarioDate} onChange={(event) => updatePlan({ scenarioDate: event.target.value })} /></label>
             <label>情景时刻（美东）<input aria-label="情景时刻" type="time" value={active.scenarioTime} onChange={(event) => updatePlan({ scenarioTime: event.target.value })} /></label>
-            <label>利率假设<input aria-label="利率假设" value={String(active.rate)} onChange={(event) => {
-              const rate = numberOrNull(event.target.value);
-              if (rate != null) updatePlan({ rate });
-            }} /></label>
-            <label>现金利息<input aria-label="现金利息" placeholder="年化，可留空" value={active.cashRate ?? ""} onChange={(event) => updatePlan({ cashRate: numberOrNull(event.target.value) })} /></label>
-            <label>滑点<input aria-label="滑点" placeholder="每股，可留空" value={active.slippagePerShare ?? ""} onChange={(event) => updatePlan({ slippagePerShare: numberOrNull(event.target.value) })} /></label>
+            <DraftNumber label="利率假设" aria="利率假设" value={active.rate} onValue={(rate) => { if (rate != null) updatePlan({ rate }); }} />
+            <DraftNumber label="现金利息" aria="现金利息" value={active.cashRate} onValue={(cashRate) => updatePlan({ cashRate })} />
+            <DraftNumber label="滑点" aria="滑点" value={active.slippagePerShare} onValue={(slippagePerShare) => updatePlan({ slippagePerShare })} />
           </div>
           <p className="pf-note">到期判断用美东 16:00，不因浏览器时区已经换日就视为到期。模型时点是假设，不会拿来填报价时间。</p>
         </section>
@@ -300,24 +310,19 @@ export default function PlannerView() {
             };
             return <div className="pf-inline" key={item.symbol}>
               <strong>{item.symbol}</strong>
-              <label>{item.assetClass === "etf" ? "ETF 自身目标价" : "目标价"}<input aria-label={`${item.symbol} 目标价`} value={assumption.targetPrice ?? ""} onChange={(event) => write({ targetPrice: numberOrNull(event.target.value) })} /></label>
-              <label>涨跌幅<input aria-label={`${item.symbol} 涨跌幅`} value={assumption.priceChange ?? ""} onChange={(event) => write({ priceChange: numberOrNull(event.target.value), targetPrice: null })} /></label>
-              <label>股息率<input aria-label={`${item.symbol} 股息率`} value={String(assumption.dividendYield)} onChange={(event) => {
-                const dividendYield = numberOrNull(event.target.value);
-                if (dividendYield != null) write({ dividendYield });
-              }} /></label>
+              <DraftNumber label={item.assetClass === "etf" ? "ETF 自身目标价" : "目标价"} aria={`${item.symbol} 目标价`} value={assumption.targetPrice} onValue={(targetPrice) => write({ targetPrice })} />
+              <DraftNumber label="涨跌幅" aria={`${item.symbol} 涨跌幅`} value={assumption.priceChange} onValue={(priceChange) => write({ priceChange, targetPrice: null })} />
+              <DraftNumber label="股息率" aria={`${item.symbol} 股息率`} value={assumption.dividendYield} onValue={(dividendYield) => { if (dividendYield != null) write({ dividendYield }); }} />
               {item.baselineSpot == null && <label>基准价格假设<input aria-label={`${item.symbol} 基准价格`} value={assumption.referencePrice ?? ""} onChange={(event) => write({ referencePrice: numberOrNull(event.target.value) })} /></label>}
               <label>目标价滑块<input aria-label={`${item.symbol} 目标价滑块`} type="range" min={0} max={200} step={1} value={assumption.targetPrice ?? item.baselineSpot ?? 0} onChange={(event) => updatePlan(setSymbolTarget(active, item.symbol, Number(event.target.value)))} /></label>
               {[40, 60, 80, 112].map((price) => <button type="button" key={price} onClick={() => updatePlan(setSymbolTarget(active, item.symbol, price))}>{item.symbol} {price}</button>)}
-              {result.legs.filter((leg) => leg.symbol === item.symbol && leg.expiry).map((leg) => <label key={`${leg.id}-${leg.expiry}`}>到期价 {leg.expiry}<input aria-label={`${item.symbol} ${leg.expiry} 到期价`} value={assumption.expiryPrices[leg.expiry ?? ""] ?? ""} onChange={(event) => {
-                const price = numberOrNull(event.target.value);
+              {result.legs.filter((leg) => leg.symbol === item.symbol && leg.expiry).map((leg) => <DraftNumber key={`${leg.id}-${leg.expiry}`} label={`到期价 ${leg.expiry}`} aria={`${item.symbol} ${leg.expiry} 到期价`} value={assumption.expiryPrices[leg.expiry ?? ""]} onValue={(price) => {
                 const expiryPrices = { ...assumption.expiryPrices };
-                if (leg.expiry) {
-                  if (price == null) delete expiryPrices[leg.expiry];
-                  else expiryPrices[leg.expiry] = price;
-                }
+                if (!leg.expiry) return;
+                if (price == null) delete expiryPrices[leg.expiry];
+                else expiryPrices[leg.expiry] = price;
                 write({ expiryPrices });
-              }} /></label>)}
+              }} />)}
             </div>;
           })}
           <p className="pf-note">杠杆 ETF 只认上面的自身价格，不会把指数累计涨幅乘倍数。</p>

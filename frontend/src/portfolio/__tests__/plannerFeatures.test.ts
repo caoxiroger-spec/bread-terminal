@@ -1,9 +1,19 @@
 import { describe, expect, it } from "vitest";
+import { decimalDraft } from "../money";
 import { createPlan, emptyBook, syntheticSnapshot } from "../synthetic";
 import { evaluate } from "../model/evaluate";
 import { applyTemplate, replaceSnapshotContract, setSymbolTarget } from "../model/ledger";
 import { applyPreset } from "../model/presets";
 import { createMemoryRepository, exportBundle, importBundleText } from "../storage";
+
+describe("decimal entry", () => {
+  it("keeps an unfinished decimal instead of treating it as empty", () => {
+    expect(decimalDraft("0.")).toEqual({ accept: true, value: null, complete: false });
+    expect(decimalDraft("0.02")).toEqual({ accept: true, value: 0.02, complete: true });
+    expect(decimalDraft("")).toEqual({ accept: true, value: null, complete: true });
+    expect(decimalDraft("abc").accept).toBe(false);
+  });
+});
 
 describe("editable contracts and templates", () => {
   it("does not change contract identity or erase historical loss without a closing fill", () => {
