@@ -151,7 +151,7 @@ export default function ScenarioMatrixPage() {
               <div className="mb-2 text-sm font-semibold">{label}</div>
               <div className="space-y-2">
                 {[0, 1, 2].map((index) => (
-                  <div key={index} className="flex items-center gap-2 text-xs">
+                  <div key={index} className="phone-scenario-entry flex items-center gap-2 text-xs">
                     <span className="w-12 text-terminal-muted">{["Low", "Base", "High"][index]}</span>
                     <input
                       type="number"
@@ -249,12 +249,12 @@ function MatrixHeatmap({ result, currency }: { result: ScenarioMatrixResult; cur
   return (
     <div className="panel overflow-x-auto">
       <div className="panel-header">Intrinsic value per share: EBIT Margin x Revenue Growth at WACC {pct(baseWacc)}</div>
-      <table className="w-full text-sm">
+      <p className="phone-matrix-hint">左右滑动查看增长率与利润率的全部组合；当前固定中间 WACC。</p><div className="phone-matrix-scroll" role="region" aria-label="情景估值矩阵" tabIndex={0}><table className="phone-matrix-table w-full text-sm">
         <thead><tr className="border-b border-terminal-border"><th className="px-3 py-2 text-left text-terminal-muted">EBIT Margin / Growth</th>{growthValues.map((value) => <th key={value} className="px-3 py-2 text-right">{pct(value)}</th>)}</tr></thead>
         <tbody>
           {marginValues.map((margin) => <tr key={margin} className="border-b border-terminal-border/50 last:border-0"><td className="px-3 py-2 font-medium text-terminal-muted">{pct(margin)}</td>{growthValues.map((growth) => { const value = cells[margin]?.[growth]; return <td key={growth} className="px-3 py-2 text-right" style={{ backgroundColor: value !== undefined ? matrixColor(value, min, max) : "transparent" }}>{value !== undefined ? formatCurrency(value, currency) : "--"}</td>; })}</tr>)}
         </tbody>
-      </table>
+      </table></div>
     </div>
   );
 }

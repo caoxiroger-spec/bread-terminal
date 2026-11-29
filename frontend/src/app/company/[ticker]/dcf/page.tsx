@@ -232,8 +232,8 @@ export default function DCFPage() {
             </div>
 
             <div className="flex items-center justify-between">
-              <label className="text-sm text-terminal-muted">Terminal Growth (%)</label>
-              <input type="number" step="0.1" value={edits.terminal_growth != null ? (edits.terminal_growth * 100).toFixed(1) : ""} onChange={(event) => { invalidateCalculation(); const pct = event.target.value === "" ? NaN : Number(event.target.value); const next = { ...edits }; if (Number.isFinite(pct)) next.terminal_growth = pct / 100; else delete next.terminal_growth; setEdits(next); }} disabled={!ready} className="w-32 rounded border border-terminal-border bg-terminal-bg px-2 py-1 text-right text-sm text-terminal-text disabled:opacity-50" />
+              <label htmlFor="dcf-terminal-growth" className="text-sm text-terminal-muted">Terminal Growth (%)</label>
+              <input id="dcf-terminal-growth" inputMode="decimal" type="number" step="0.1" value={edits.terminal_growth != null ? (edits.terminal_growth * 100).toFixed(1) : ""} onChange={(event) => { invalidateCalculation(); const pct = event.target.value === "" ? NaN : Number(event.target.value); const next = { ...edits }; if (Number.isFinite(pct)) next.terminal_growth = pct / 100; else delete next.terminal_growth; setEdits(next); }} disabled={!ready} className="w-32 rounded border border-terminal-border bg-terminal-bg px-2 py-1 text-right text-sm text-terminal-text disabled:opacity-50" />
             </div>
 
             {ready && <AssumptionsTable rows={rows} wacc={modelWacc} terminalGrowth={modelTerminalGrowth} onRowsChange={(nextRows) => { setRows(nextRows); void calculate(defaults, edits, nextRows); }} />}

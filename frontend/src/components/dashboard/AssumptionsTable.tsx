@@ -42,6 +42,7 @@ export default function AssumptionsTable({
   onEdit,
 }: Props) {
   const [draft, setDraft] = useState(rows);
+  const [phoneYear, setPhoneYear] = useState<keyof AssumptionRow>(YEARS[0]);
 
   useEffect(() => setDraft(rows), [rows]);
 
@@ -66,12 +67,13 @@ export default function AssumptionsTable({
           )}
         </div>
       </div>
+      <label className="phone-period-picker">编辑预测年份<select aria-label="手机DCF假设年份" value={phoneYear} onChange={event=>setPhoneYear(event.target.value as keyof AssumptionRow)}>{YEARS.map(year=><option key={year} value={year}>{year.replace("y", "").toUpperCase()}</option>)}</select><small>一次编辑一年；切换年份保留其他年份输入。</small></label>
       <div className="overflow-x-auto">
-        <table className="w-full text-xs">
+        <table className="phone-period-table w-full text-xs">
           <thead>
             <tr className="border-b border-terminal-border text-terminal-muted">
               <th className="text-left px-4 py-2 font-medium">Metric</th>
-              {YEARS.map((year) => <th key={year} className="text-right px-2 py-2 font-medium">{year.replace("y", "").toUpperCase()}</th>)}
+              {YEARS.map((year) => <th key={year} data-mobile-hidden={year !== phoneYear ? "true" : undefined} className="text-right px-2 py-2 font-medium">{year.replace("y", "").toUpperCase()}</th>)}
             </tr>
           </thead>
           <tbody>
@@ -79,9 +81,10 @@ export default function AssumptionsTable({
               <tr key={row.metric} className="border-b border-terminal-border/50 hover:bg-terminal-bg/50">
                 <td className="px-4 py-2 text-terminal-text font-medium">{row.metric}</td>
                 {YEARS.map((year) => (
-                  <td key={year} className="text-right px-1 py-1">
+                  <td key={year} data-mobile-hidden={year !== phoneYear ? "true" : undefined} className="text-right px-1 py-1">
                     <input
                       type="text"
+                      aria-label={`${row.metric} ${year.replace("y", "").toUpperCase()}`}
                       inputMode="decimal"
                       value={row[year]}
                       onChange={(event) => updateCell(rowIndex, year, event.target.value)}

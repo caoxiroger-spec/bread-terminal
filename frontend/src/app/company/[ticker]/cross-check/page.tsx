@@ -109,7 +109,7 @@ export default function CrossCheckPage() {
   }, [ticker, currency, inputs.current_price, inputs.diluted_shares, inputs.base_ebitda, inputs.forward_revenue, inputs.trailing_revenue, inputs.cash, inputs.debt, inputs.dcf_intrinsic, inputs.dcf_equity_value]);
 
   return (
-    <div className="space-y-6">
+    <div className="phone-cross-check space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Valuation Cross Check</h1>
         <Link href={`/company/${ticker}`} className="text-sm text-blue-400">← 返回概览</Link>
@@ -121,7 +121,7 @@ export default function CrossCheckPage() {
       {/* 输入面板 */}
       <div className="panel">
         <div className="panel-header">输入参数（{currency}，金额与股数均为原始单位）</div>
-        <div className="grid grid-cols-2 gap-3 p-4 md:grid-cols-4">
+        <div className="phone-financial-inputs grid grid-cols-2 gap-3 p-4 md:grid-cols-4">
           {(
             [
               ["current_price", "当前股价"],
@@ -179,7 +179,7 @@ export default function CrossCheckPage() {
           {/* 方法表格 */}
           <div className="panel overflow-x-auto">
             <div className="panel-header">各方法对比</div>
-            <table className="w-full text-sm">
+            <table className="phone-records w-full text-sm">
               <thead>
                 <tr className="border-b border-terminal-border">
                   <th className="px-3 py-2 text-left text-terminal-muted">方法</th>
@@ -192,17 +192,17 @@ export default function CrossCheckPage() {
               <tbody>
                 {result.methods.map((m) => (
                   <tr key={m.method} className="border-b border-terminal-border/50 last:border-0">
-                    <td className="px-3 py-2 font-medium">{m.label}</td>
-                    <td className="px-3 py-2 text-right">
+                    <td data-label="方法" className="px-3 py-2 font-medium">{m.label}</td>
+                    <td data-label="隐含价" className="px-3 py-2 text-right">
                       {m.data_available ? currencyText(m.implied_price) : "—"}
                     </td>
-                    <td className={`px-3 py-2 text-right ${m.upside !== undefined && m.upside < 0 ? "text-red-400" : "text-emerald-400"}`}>
+                    <td data-label="Upside" className={`px-3 py-2 text-right ${m.upside !== undefined && m.upside < 0 ? "text-red-400" : "text-emerald-400"}`}>
                       {m.data_available ? formatSignedPct((m.upside ?? 0) / 100) : "—"}
                     </td>
-                    <td className="px-3 py-2 text-center">
+                    <td data-label="数据可用" className="px-3 py-2 text-center">
                       {m.data_available ? <span className="text-emerald-400">✓</span> : <span className="text-red-400">✗</span>}
                     </td>
-                    <td className="px-3 py-2 text-xs text-terminal-muted">
+                    <td data-label="备注" className="px-3 py-2 text-xs text-terminal-muted">
                       {m.note || (m.method === "dcf" ? "DCF 模型结果" : m.multiple_used ? "用户参考倍数" : "内置参考倍数，非市场共识")}
                     </td>
                   </tr>
@@ -221,7 +221,7 @@ export default function CrossCheckPage() {
                 const ratio = current > 0 ? price / current : 0;
                 const width = Math.min(100, Math.max(4, ratio * 50));
                 return (
-                  <div key={m.method} className="flex items-center gap-3">
+                  <div key={m.method} className="phone-crossbar flex items-center gap-3">
                     <span className="w-36 shrink-0 text-xs text-terminal-muted">{m.label}</span>
                     <div className="relative h-6 flex-1 overflow-hidden rounded bg-terminal-border/30">
                       <div

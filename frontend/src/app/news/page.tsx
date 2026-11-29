@@ -27,7 +27,7 @@ export default function NewsPage() {
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
   }, [refresh]);
-  return <div className="space-y-4 pr-4">
+  return <div className="phone-page phone-news space-y-4 pr-4">
     <header className="flex flex-wrap items-center justify-between gap-3">
       <h1 className="text-xl font-semibold">宏观与市场新闻</h1>
       <div className="flex items-center gap-4">

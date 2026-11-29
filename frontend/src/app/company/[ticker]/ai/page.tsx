@@ -239,7 +239,7 @@ export default function AIPage() {
   const usage = result?.usage ?? null;
 
   return (
-    <div className="space-y-6">
+    <div className="phone-ai space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">AI Investment Research</h1>
         <Link href={`/company/${ticker}`} className="text-sm text-blue-400">
@@ -277,12 +277,13 @@ export default function AIPage() {
       )}
 
       <div className="panel p-4">
-        <div className="flex gap-3">
-          <input
+        <div className="phone-ai-question flex gap-3">
+          <textarea
+            aria-label="研究问题" rows={3}
             value={question}
             onChange={(e) => setQuestion(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter" && !loading) ask();
+              if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !loading) {e.preventDefault(); void ask();}
             }}
             className="flex-1 rounded border border-terminal-border bg-terminal-panel px-3 py-2 text-sm text-terminal-text"
           />
@@ -295,7 +296,8 @@ export default function AIPage() {
             </button>
           )}
         </div>
-        <div className="mt-2 flex items-center gap-4 text-xs text-terminal-muted">
+        <p className="mt-2 text-xs text-terminal-muted">支持多行问题；点击提问，或使用 Ctrl / ⌘ + Enter。</p>
+        <div className="phone-ai-options mt-2 flex items-center gap-4 text-xs text-terminal-muted">
           <label className="flex cursor-pointer items-center gap-1">
             <input
               type="checkbox"

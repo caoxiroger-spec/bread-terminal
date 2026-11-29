@@ -83,3 +83,13 @@ describe("Alerts polling", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+it("exposes labelled phone form fields and an explicit card delete control", async () => {
+ api.post.mockResolvedValue([alert]); await mount(<AlertsPage/>);
+ expect(screen.getByLabelText("股票")).toBeInTheDocument();
+ expect(screen.getByLabelText("条件")).toBeInTheDocument();
+ expect(screen.getByLabelText("目标价 ($)")).toHaveAttribute("inputmode", "decimal");
+ expect(screen.getByLabelText("备注")).toBeInTheDocument();
+ expect(screen.getByRole("button", {name:"Remove alert for NVDA"})).toHaveTextContent("删除预警");
+ expect(document.querySelector(".phone-alert-card")).toHaveTextContent("Existing alert");
+});

@@ -76,7 +76,7 @@ export default function TopBar() {
     router.push(`/?ticker=${encodeURIComponent(ticker)}`);
   };
   return <header className="terminal-topbar">
-    <button className="icon-button mobile-only" title="Open navigation" onClick={() => window.dispatchEvent(new Event("bread:menu"))}><Menu size={18}/></button>
+    <button className="icon-button mobile-only" title="Open navigation" aria-label="打开全部导航" aria-controls="bread-navigation" onClick={() => window.dispatchEvent(new Event("bread:menu"))}><Menu size={18}/></button>
     <div className="company-search" ref={box}>
       <Search size={15} />
       <input ref={input} aria-label="Search company or ticker" role="combobox" aria-expanded={open && !!query} aria-controls="company-results" aria-autocomplete="list" value={query} placeholder="Search company, ticker..." onChange={(e) => { setQuery(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)} onKeyDown={(e) => {

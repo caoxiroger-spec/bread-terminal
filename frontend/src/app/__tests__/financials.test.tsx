@@ -1,6 +1,6 @@
 import type { AnchorHTMLAttributes } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, screen, within } from "@testing-library/react";
+import { act, fireEvent, screen, within } from "@testing-library/react";
 import FinancialsPage from "@/app/company/[ticker]/financials/page";
 import type { FinancialData } from "@/types";
 import { click, deferred, mount } from "./regression-helpers";
@@ -104,4 +104,16 @@ describe("Financial statements", () => {
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
     expect(api.get).toHaveBeenCalledTimes(1);
   });
+});
+
+it("switches phone reporting periods while preserving both full desktop columns", async()=>{
+ api.get.mockResolvedValue([...history(),{...history()[0],period:"FY26E",is_actual:false,data:{Revenue:125}}]);
+ await mount(<FinancialsPage/>);
+ const control=screen.getByRole("combobox",{name:/手机报表期间/});
+ const historical=screen.getByText("100").closest("td")!;
+ const forecast=screen.getByText("125").closest("td")!;
+ expect(historical).not.toHaveAttribute("data-mobile-hidden");expect(forecast).toHaveAttribute("data-mobile-hidden","true");
+ fireEvent.change(control,{target:{value:"FY26E"}});
+ expect(historical).toHaveAttribute("data-mobile-hidden","true");expect(forecast).not.toHaveAttribute("data-mobile-hidden");
+ expect(historical).toHaveTextContent("100");expect(forecast).toHaveTextContent("125");
 });

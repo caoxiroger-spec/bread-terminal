@@ -414,7 +414,7 @@ export default function Home() {
     : `${modelCurrency} ${currentPrice.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
 
   return (
-    <div className="space-y-4 pr-4">
+    <div className="phone-page phone-legacy space-y-4 pr-4">
       <CompanyHeader
         company={profile}
         market={headerMarket}
@@ -429,6 +429,7 @@ export default function Home() {
         <TabNav active={tab} onChange={setTab} />
       </div>
 
+      {tab === "Overview" && <nav className="phone-legacy-sections" aria-label="旧版研究面板定位">{[["valuation","估值"],["market","行情"],["watchlist","自选"],["bridge","估值桥"],["price","价格走势"],["sensitivity","敏感性"],["xinsights","新闻"],["assumptions","假设"],["impact","影响"],["events","事件"]].map(([id,label])=><a key={id} href={`#${id}`}>{label}</a>)}</nav>}
       {tab === "DCF Model" ? (
         <div className="panel p-4">
           <div className="panel-header mb-3">

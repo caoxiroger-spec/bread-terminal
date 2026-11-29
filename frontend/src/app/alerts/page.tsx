@@ -143,7 +143,7 @@ export default function AlertsPage() {
   const triggeredCount = alerts.filter((a) => a.triggered).length;
 
   return (
-    <div className="space-y-6 pr-4">
+    <div className="phone-page space-y-6 pr-4">
       <div>
         <h1 className="text-2xl font-bold">Alerts</h1>
         <p className="text-sm text-terminal-muted mt-1">
@@ -160,8 +160,8 @@ export default function AlertsPage() {
         </div>
         <div className="p-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
           <div className="relative">
-            <label className="text-xxs text-terminal-muted block mb-1">股票</label>
-            <input
+            <label htmlFor="alert-ticker" className="text-xxs text-terminal-muted block mb-1">股票</label>
+            <input id="alert-ticker"
               value={ticker}
               onChange={(e) => setTicker(e.target.value.toUpperCase())}
               className="input w-full"
@@ -183,8 +183,8 @@ export default function AlertsPage() {
             )}
           </div>
           <div>
-            <label className="text-xxs text-terminal-muted block mb-1">条件</label>
-            <select
+            <label htmlFor="alert-condition" className="text-xxs text-terminal-muted block mb-1">条件</label>
+            <select id="alert-condition"
               value={condition}
               onChange={(e) => setCondition(e.target.value as "above" | "below")}
               className="input w-full"
@@ -194,8 +194,8 @@ export default function AlertsPage() {
             </select>
           </div>
           <div>
-            <label className="text-xxs text-terminal-muted block mb-1">目标价 ($)</label>
-            <input
+            <label htmlFor="alert-target" className="text-xxs text-terminal-muted block mb-1">目标价 ($)</label>
+            <input id="alert-target" inputMode="decimal"
               type="number"
               value={target}
               onChange={(e) => setTarget(e.target.value)}
@@ -204,8 +204,8 @@ export default function AlertsPage() {
             />
           </div>
           <div>
-            <label className="text-xxs text-terminal-muted block mb-1">备注</label>
-            <input
+            <label htmlFor="alert-note" className="text-xxs text-terminal-muted block mb-1">备注</label>
+            <input id="alert-note"
               value={note}
               onChange={(e) => setNote(e.target.value)}
               className="input w-full"
@@ -234,7 +234,7 @@ export default function AlertsPage() {
           {alerts.map((a) => {
             const stock = STOCK_POOL.find((s) => s.ticker === a.ticker);
             return (
-              <div key={a.id} className="flex flex-wrap items-center gap-3 p-4">
+              <div key={a.id} className="phone-alert-card flex flex-wrap items-center gap-3 p-4">
                 <button
                   onClick={() => router.push(`/company/${a.ticker}`)}
                   className="w-14 h-14 rounded-lg bg-terminal-accent/10 text-terminal-accent flex items-center justify-center text-sm font-bold hover:bg-terminal-accent/20"
@@ -274,7 +274,7 @@ export default function AlertsPage() {
                   aria-label={`Remove alert for ${a.ticker}`}
                   className="p-2 rounded-md text-terminal-muted hover:text-red-400 hover:bg-red-500/10 disabled:opacity-50"
                 >
-                  <Trash2 className="w-4 h-4" />
+                  <Trash2 className="w-4 h-4" /><span className="phone-only">删除预警</span>
                 </button>
               </div>
             );

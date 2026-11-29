@@ -9,7 +9,7 @@ interface PlaceholderPageProps {
 
 export default function PlaceholderPage({ title, subtitle, path }: PlaceholderPageProps) {
   return (
-    <div className="min-h-[calc(100vh-3.5rem)] flex flex-col items-center justify-center px-6">
+    <div className="phone-placeholder min-h-[calc(100vh-3.5rem)] flex flex-col items-center justify-center px-6">
       <div className="panel max-w-md w-full p-8 text-center">
         <div className="w-14 h-14 mx-auto rounded-full bg-terminal-accent/10 flex items-center justify-center text-terminal-accent mb-4">
           <Construction className="w-7 h-7" />

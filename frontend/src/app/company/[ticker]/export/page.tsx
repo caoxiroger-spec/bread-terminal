@@ -119,7 +119,7 @@ export default function ExportPage() {
   const auditStatus = status?.audit?.summary;
 
   return (
-    <div className="space-y-6">
+    <div className="phone-export space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Excel 计算快照导出</h1>
         <Link href={`/company/${ticker}`} className="text-sm text-blue-400">← 返回概览</Link>
@@ -136,8 +136,8 @@ export default function ExportPage() {
         <div className="panel-header mb-3">导出配置</div>
         <div className="grid gap-4 md:grid-cols-2">
           <div>
-            <label className="mb-1 block text-xs text-terminal-muted">情景</label>
-            <select
+            <label htmlFor="export-scenario" className="mb-1 block text-xs text-terminal-muted">情景</label>
+            <select id="export-scenario"
               value={scenario}
               disabled={running}
               onChange={(e) => setScenario(e.target.value)}
@@ -149,8 +149,8 @@ export default function ExportPage() {
             </select>
           </div>
           <div>
-            <label className="mb-1 block text-xs text-terminal-muted">单位</label>
-            <select
+            <label htmlFor="export-unit" className="mb-1 block text-xs text-terminal-muted">单位</label>
+            <select id="export-unit"
               value={unit}
               disabled={running}
               onChange={(e) => setUnit(e.target.value)}
@@ -269,7 +269,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 function AuditRow({ item }: { item: { check: string; status: string; message: string; details?: string } }) {
   return (
-    <div className="flex items-start gap-3 py-2.5">
+    <div className="phone-export-audit flex items-start gap-3 py-2.5">
       <span className="mt-0.5 w-16 shrink-0 rounded px-2 py-0.5 text-center text-xs font-medium text-white bg-blue-600/40">
         {item.check}
       </span>

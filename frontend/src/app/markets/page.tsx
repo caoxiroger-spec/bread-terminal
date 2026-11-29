@@ -68,6 +68,7 @@ export default function MarketsPage() {
   const [quotes, setQuotes] = useState<Record<string, Quote>>({});
   const [indices, setIndices] = useState<IndexItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
 
   useEffect(() => {
     let alive = true;
@@ -140,7 +141,7 @@ export default function MarketsPage() {
   };
 
   return (
-    <div className="space-y-6 pr-4">
+    <div className="phone-page space-y-6 pr-4">
       <div>
         <h1 className="text-2xl font-bold">Markets</h1>
         <p className="text-sm text-terminal-muted mt-1">市场概览 · 指数与个股实时行情（数据源缓存）</p>
@@ -208,8 +209,8 @@ export default function MarketsPage() {
 
       {/* 个股行情 */}
       <div className="panel overflow-x-auto">
-        <div className="panel-header">全部行情</div>
-        <table className="w-full text-sm">
+        <div className="panel-header">全部行情</div><label className="phone-search">查找股票 / 公司 / 板块<input type="search" value={query} onChange={event => setQuery(event.target.value)} placeholder="输入股票代码或公司名" /></label>
+        <table className="phone-records w-full text-sm">
           <thead>
             <tr className="border-b border-terminal-border text-left text-xs text-terminal-muted">
               <th className="px-4 py-2">Ticker</th>
@@ -221,7 +222,7 @@ export default function MarketsPage() {
             </tr>
           </thead>
           <tbody>
-            {list.map((q) => {
+            {list.filter(q => `${q.ticker} ${q.name} ${q.sector}`.toLowerCase().includes(query.trim().toLowerCase())).map((q) => {
               const up = (q.change ?? 0) >= 0;
               return (
                 <tr
@@ -229,18 +230,18 @@ export default function MarketsPage() {
                   onClick={() => go(q.ticker)}
                   className="border-b border-terminal-border/50 last:border-0 hover:bg-terminal-panelHover cursor-pointer"
                 >
-                  <td className="px-4 py-2.5 font-bold text-terminal-accent">{q.ticker}</td>
-                  <td className="px-4 py-2.5 text-terminal-text">{q.name}</td>
-                  <td className="px-4 py-2.5 text-xs text-terminal-muted">{q.sector}</td>
-                  <td className="px-4 py-2.5 text-right">{q.loading ? "…" : q.error ? "—" : `$${fmt(q.price)}`}</td>
-                  {show_change && (<td className="px-4 py-2.5 text-right">
+                  <td data-label="股票" className="px-4 py-2.5 font-bold text-terminal-accent"><button type="button" className="phone-record-open" aria-label={`打开 ${q.ticker} 公司研究`} onClick={(event) => {event.stopPropagation(); go(q.ticker);}}>{q.ticker}<span>查看研究 →</span></button></td>
+                  <td data-label="公司" className="px-4 py-2.5 text-terminal-text">{q.name}</td>
+                  <td data-label="板块" className="px-4 py-2.5 text-xs text-terminal-muted">{q.sector}</td>
+                  <td data-label="现价" className="px-4 py-2.5 text-right">{q.loading ? "…" : q.error ? "—" : `$${fmt(q.price)}`}</td>
+                  {show_change && (<td data-label="今日涨跌" className="px-4 py-2.5 text-right">
                     {q.loading ? "…" : q.error ? "—" : (
                       <span className={`${up ? "value-positive" : "value-negative"}`}>
                         {up ? "+" : ""}{fmt(q.change)}%
                       </span>
                     )}
                   </td>)}
-                  <td className="px-4 py-2.5 text-right">{q.loading ? "…" : fmtCompact(q.marketCap)}</td>
+                  <td data-label="市值" className="px-4 py-2.5 text-right">{q.loading ? "…" : fmtCompact(q.marketCap)}</td>
                 </tr>
               );
             })}

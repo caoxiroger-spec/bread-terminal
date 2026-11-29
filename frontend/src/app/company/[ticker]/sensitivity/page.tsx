@@ -132,7 +132,8 @@ export default function SensitivityPage() {
 
       <div className="panel">
         <div className="panel-header">Sensitivity dimensions</div>
-        <div className="flex flex-wrap gap-2 p-4">
+        <label className="phone-period-picker">选择敏感性维度<select aria-label="手机敏感性维度" value={axis} onChange={event=>setAxis(event.target.value as AxisPair)}>{(Object.keys(axisConfigs) as AxisPair[]).map(key=><option key={key} value={key} disabled={defaults?.model_type === "HOLDING" && key === "growth_margin"}>{axisConfigs[key].label}</option>)}</select></label>
+        <div className="desktop-dimensions flex flex-wrap gap-2 p-4">
           {(Object.keys(axisConfigs) as AxisPair[]).map((key) => (
             <button
               key={key}
@@ -155,7 +156,7 @@ export default function SensitivityPage() {
       {grid && (
         <div className="panel overflow-x-auto">
           <div className="panel-header">{axisConfigs[axis].label} to intrinsic value per share</div>
-          <table className="w-full text-sm">
+          <p className="phone-matrix-hint">左右滑动查看完整矩阵；第一列保留维度，框线标示原始基准。</p><div className="phone-matrix-scroll" role="region" aria-label="敏感性矩阵" tabIndex={0}><table className="phone-matrix-table w-full text-sm">
             <thead>
               <tr className="border-b border-terminal-border">
                 <th className="px-3 py-2 text-left text-terminal-muted">{axisConfigs[axis].yTitle} / {axisConfigs[axis].xTitle}</th>
@@ -181,7 +182,7 @@ export default function SensitivityPage() {
                 </tr>
               ))}
             </tbody>
-          </table>
+          </table></div>
           <div className="flex flex-wrap items-center gap-6 px-4 py-3 text-xs text-terminal-muted">
             <span>Base intrinsic: {grid.base_intrinsic !== undefined ? formatCurrency(grid.base_intrinsic, defaults?.currency) : "--"}</span>
             <span>Green: undervalued versus base</span>

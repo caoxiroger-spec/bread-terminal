@@ -240,3 +240,14 @@ describe("DCF page lifecycle", () => {
     expect(api.post).not.toHaveBeenCalled();
   });
 });
+
+it("switches phone forecast years without recalculating or dropping the other annual results",async()=>{
+ await mount(<ForecastPage/>);
+ const row=screen.getByText("Revenue (USD B)").closest("tr")!;
+ const columns=within(row).getAllByRole("cell");
+ expect(columns[1]).not.toHaveAttribute("data-mobile-hidden");expect(columns[2]).toHaveAttribute("data-mobile-hidden","true");
+ const calls=api.post.mock.calls.length;
+ await change(screen.getByRole("combobox",{name:"手机预测结果年份"}),"2");
+ expect(columns[1]).toHaveAttribute("data-mobile-hidden","true");expect(columns[2]).not.toHaveAttribute("data-mobile-hidden");
+ expect(columns[2]).toHaveTextContent("119.9");expect(api.post).toHaveBeenCalledTimes(calls);
+});

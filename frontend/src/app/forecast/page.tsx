@@ -304,11 +304,13 @@ export default function ForecastPage() {
     void loadDefaults(ticker);
   };
 
+  const [phoneYear, setPhoneYear] = useState(1);
+  const selectedPhoneYear = Math.min(phoneYear, years.length || 1);
   const unavailable = !busy && (!defaults?.available || rows.length === 0);
   const currency = dcf?.currency ?? defaults?.currency ?? "USD";
 
   return (
-    <div className="space-y-6 pr-4">
+    <div className="phone-page phone-forecast space-y-6 pr-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Forecast</h1>
@@ -358,6 +360,7 @@ export default function ForecastPage() {
                   <span className="text-xs text-terminal-muted">{row.suffix}</span>
                 </div>
                 <input
+                  inputMode="decimal"
                   type="number"
                   step={row.step}
                   min={row.min}
@@ -390,20 +393,20 @@ export default function ForecastPage() {
           </div>
 
           <div className="panel overflow-x-auto">
-            <div className="panel-header">Forecast output</div>
-            <table className="w-full text-sm">
+            <div className="panel-header">Forecast output</div><label className="phone-period-picker">查看预测年<select aria-label="手机预测结果年份" value={selectedPhoneYear} onChange={event=>setPhoneYear(Number(event.target.value))}>{years.map(year=><option key={year} value={year}>Y{year}</option>)}</select></label>
+            <table className="phone-period-table w-full text-sm">
               <thead>
                 <tr className="border-b border-terminal-border text-left text-xs text-terminal-muted">
                   <th className="px-4 py-2">Metric</th>
-                  {years.map((year) => <th key={year} className="px-4 py-2 text-right">Y{year}</th>)}
+                  {years.map((year) => <th key={year} data-mobile-hidden={year !== selectedPhoneYear ? "true" : undefined} className="px-4 py-2 text-right">Y{year}</th>)}
                 </tr>
               </thead>
               <tbody>
-                <ForecastRow label={`Revenue (${currency} B)`} values={revenueSeries} />
-                <ForecastRow label={`EBIT (${currency} B)`} values={ebitSeries} />
-                <ForecastRow label={`FCFF - Base (${currency} B)`} values={fcff(dcf.base).map((value) => value == null ? null : value / BILLION)} className="text-blue-400" />
-                <ForecastRow label={`FCFF - Bull (${currency} B)`} values={fcff(dcf.bull).map((value) => value == null ? null : value / BILLION)} className="text-emerald-400" />
-                <ForecastRow label={`FCFF - Bear (${currency} B)`} values={fcff(dcf.bear).map((value) => value == null ? null : value / BILLION)} className="text-red-400" />
+                <ForecastRow phoneYear={selectedPhoneYear} label={`Revenue (${currency} B)`} values={revenueSeries} />
+                <ForecastRow phoneYear={selectedPhoneYear} label={`EBIT (${currency} B)`} values={ebitSeries} />
+                <ForecastRow phoneYear={selectedPhoneYear} label={`FCFF - Base (${currency} B)`} values={fcff(dcf.base).map((value) => value == null ? null : value / BILLION)} className="text-blue-400" />
+                <ForecastRow phoneYear={selectedPhoneYear} label={`FCFF - Bull (${currency} B)`} values={fcff(dcf.bull).map((value) => value == null ? null : value / BILLION)} className="text-emerald-400" />
+                <ForecastRow phoneYear={selectedPhoneYear} label={`FCFF - Bear (${currency} B)`} values={fcff(dcf.bear).map((value) => value == null ? null : value / BILLION)} className="text-red-400" />
               </tbody>
             </table>
           </div>
@@ -431,11 +434,11 @@ export default function ForecastPage() {
   );
 }
 
-function ForecastRow({ label, values, className = "" }: { label: string; values: Array<number | null>; className?: string }) {
+function ForecastRow({ label, values, phoneYear, className = "" }: { label: string; values: Array<number | null>; phoneYear: number; className?: string }) {
   return (
     <tr className="border-b border-terminal-border/50">
       <td className="px-4 py-2.5 text-terminal-muted">{label}</td>
-      {values.map((value, index) => <td key={index} className={`px-4 py-2.5 text-right ${className}`}>{fmtNumber(value, 2)}</td>)}
+      {values.map((value, index) => <td key={index} data-mobile-hidden={index + 1 !== phoneYear ? "true" : undefined} className={`px-4 py-2.5 text-right ${className}`}>{fmtNumber(value, 2)}</td>)}
     </tr>
   );
 }

@@ -55,8 +55,8 @@ export default function SettingsPage() {
   ];
 
   return (
-    <div className="space-y-6 pr-4">
-      <div className="flex items-center justify-between">
+    <div className="phone-page phone-settings space-y-6 pr-4">
+      <div className="phone-page-heading flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-bold">Data Sources</h1>
           <p className="text-sm text-terminal-muted mt-1">后端数据源与 AI 提供商配置状态（只读）</p>
@@ -78,7 +78,7 @@ export default function SettingsPage() {
             const val = r.bool ? boolValue(raw) : raw;
             const ok = r.bool ? val : Boolean(raw);
             return (
-              <div key={r.key} className="flex items-center justify-between gap-4 p-4">
+              <div key={r.key} className="phone-setting-row flex items-center justify-between gap-4 p-4">
                 <div className="flex-1">
                   <div className="text-sm font-medium text-terminal-text">{r.label}</div>
                   <div className="text-xs text-terminal-muted">{r.hint}</div>

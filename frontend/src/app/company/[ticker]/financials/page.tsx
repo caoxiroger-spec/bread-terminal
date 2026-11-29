@@ -81,6 +81,8 @@ export default function FinancialsPage() {
 }
 
 function StatementTable({ title, rows }: { title: string; rows: FinancialData[] }) {
+  const [phonePeriod, setPhonePeriod] = useState("");
+  const selectedPeriod = rows.some(row => row.period === phonePeriod) ? phonePeriod : rows[0]?.period;
   const keys = Array.from(new Set(rows.flatMap((row) => Object.keys(row.data)))).filter(
     (k) => !["period", "fiscal_year", "is_actual", "statement_type", "currency", "unit"].includes(k)
   );
@@ -106,13 +108,14 @@ function StatementTable({ title, rows }: { title: string; rows: FinancialData[] 
           {missingFormulas > 0 && <p className="text-amber-300">{missingFormulas} 个历史公式无可用缓存，保留缺失值；未重新计算。</p>}
         </>}
       </div>
-      <div className="overflow-x-auto">
-      <table aria-label={title} className="w-full text-sm">
+      <label className="phone-period-picker">查看报表期间<select aria-label={`${title} 手机报表期间`} value={selectedPeriod ?? ""} onChange={event=>setPhonePeriod(event.target.value)}>{rows.map(row=><option key={row.period} value={row.period}>{row.period} · {row.is_actual ? "历史/实际" : "预测"}</option>)}</select></label>
+      <div className="overflow-x-auto" role="region" aria-label={`${title} 数据表`} tabIndex={0}>
+      <table aria-label={title} className="phone-period-table w-full text-sm">
         <thead>
           <tr className="border-b border-terminal-border text-left text-terminal-muted">
             <th scope="col" className="px-4 py-2">指标</th>
             {rows.map((r) => (
-              <th scope="col" key={r.period} className="px-4 py-2 text-right whitespace-nowrap">
+              <th scope="col" key={r.period} data-mobile-hidden={r.period !== selectedPeriod ? "true" : undefined} className="px-4 py-2 text-right whitespace-nowrap">
                 {r.period}
                 <span className={`block text-xs font-normal ${r.is_actual ? "text-terminal-muted" : "text-amber-300"}`}>
                   {source.provider === "mock" ? "演示" : r.is_actual ? "历史/实际" : "预测"}
@@ -131,7 +134,7 @@ function StatementTable({ title, rows }: { title: string; rows: FinancialData[] 
                 const v = (r.data as Record<string, unknown>)[k];
                 const missingFormula = text(record(record(meta.missing_formula_cells)[r.period])[k]);
                 return (
-                  <td key={r.period} className="px-4 py-2 text-right whitespace-nowrap"
+                  <td key={r.period} data-mobile-hidden={r.period !== selectedPeriod ? "true" : undefined} className="px-4 py-2 text-right whitespace-nowrap"
                     title={missingFormula ? `${text(meta.sheet)}!${missingFormula}: 公式无可用缓存` : undefined}>
                     {typeof v === "number" && Number.isFinite(v)
                       ? fieldUnits[k] === "percent" ? `${(v * 100).toFixed(2)}%` : v.toLocaleString("en-US", { maximumFractionDigits: 4 })

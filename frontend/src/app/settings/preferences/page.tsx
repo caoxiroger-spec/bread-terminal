@@ -129,7 +129,7 @@ export default function PreferencesPage() {
   };
 
   return (
-    <div className="max-w-2xl space-y-6 pr-4">
+    <div className="phone-page phone-preferences max-w-2xl space-y-6 pr-4">
       <div>
         <h1 className="text-2xl font-bold">Preferences</h1>
         <p className="mt-1 text-sm text-terminal-muted">
@@ -152,6 +152,7 @@ export default function PreferencesPage() {
               </div>
             </div>
             <input
+              aria-label="Default ticker"
               value={ticker}
               onChange={(e) => setTicker(e.target.value.toUpperCase())}
               className="input w-32"
@@ -165,7 +166,7 @@ export default function PreferencesPage() {
               <div className="text-xs text-amber-300">仅保存设置。全站折算需要汇率源,目前行情与模型仍按各自币种显示。</div>
               <div className="text-xs text-terminal-muted">Currency used for formatted values.</div>
             </div>
-            <select value={currency} onChange={(e) => setCurrency(e.target.value)} className="input w-32">
+            <select aria-label="Display currency" value={currency} onChange={(e) => setCurrency(e.target.value)} className="input w-32">
               <option value="USD">USD ($)</option>
               <option value="CNY">CNY (¥)</option>
               <option value="EUR">EUR (€)</option>
@@ -182,6 +183,7 @@ export default function PreferencesPage() {
                 <button
                   key={item}
                   onClick={() => setDensity(item)}
+                  aria-pressed={density === item}
                   className={`rounded-md px-3 py-1.5 text-xs font-medium transition-colors ${
                     density === item
                       ? "bg-terminal-accent text-white"
@@ -202,6 +204,7 @@ export default function PreferencesPage() {
             <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
+                aria-label="Show change columns"
                 checked={showChange}
                 onChange={(e) => setShowChange(e.target.checked)}
                 className="accent-terminal-accent"

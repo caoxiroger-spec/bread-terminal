@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen } from "@testing-library/react";
+import MarketsPage from "@/app/markets/page";
 import ScreenerPage from "@/app/screener/page";
 import WatchlistPage from "@/app/watchlist/page";
 import { change, click, deferred, mount } from "./regression-helpers";
@@ -105,4 +106,31 @@ describe("Persisted watchlist", () => {
     expect(screen.getByRole("alert")).toHaveTextContent("offline");
     expect(screen.getByText("NVIDIA")).toBeInTheDocument();
   });
+});
+
+describe("phone-oriented list controls", () => {
+ it("labels every screener field and keeps filters directly operable", async () => {
+  api.get.mockResolvedValue({price:100, fcf_yield:.03});
+  await mount(<ScreenerPage/>);
+  expect(screen.getByLabelText("Min FCF yield (%)")).toHaveAttribute("inputmode", "decimal");
+  expect(screen.getByLabelText("Sector")).toBeInTheDocument();
+  const row=screen.getByRole("button", {name:"打开 NVDA 公司研究"}).closest("tr")!;
+  expect(Array.from(row.querySelectorAll("td")).map(td=>td.getAttribute("data-label"))).toEqual(["股票","公司","行业","现价","今日涨跌","市值","P/E","EV/EBITDA","FCF Yield"]);
+  expect(document.querySelector("details.phone-filter")).toHaveAttribute("open");
+ });
+ it("gives watchlist cards named navigation and remove controls without hover", async () => {
+  api.get.mockImplementation(async url=> url==="/watchlist" ? [stockPool[0]] : {price:100});
+  await mount(<WatchlistPage/>);
+  const row=screen.getByRole("button", {name:"打开 NVDA 公司研究"}).closest("tr")!;
+  expect(row.querySelectorAll("td[data-label]")).toHaveLength(9);
+  expect(screen.getByRole("button", {name:"移除 NVDA"})).toHaveTextContent("移除");
+ });
+ it("lets a phone reader find one market quote without scrolling every record", async () => {
+  api.get.mockImplementation(async url => url==="/market/indices" ? {indices:[]} : {price:100});
+  await mount(<MarketsPage/>);
+  expect(screen.getByRole("button", {name:"打开 NVDA 公司研究"})).toBeInTheDocument();
+  await change(screen.getByRole("searchbox"), "Microsoft");
+  expect(screen.queryByRole("button", {name:"打开 NVDA 公司研究"})).not.toBeInTheDocument();
+  expect(screen.getByRole("button", {name:"打开 MSFT 公司研究"}).closest("tr")!.querySelectorAll("td[data-label]")).toHaveLength(6);
+ });
 });

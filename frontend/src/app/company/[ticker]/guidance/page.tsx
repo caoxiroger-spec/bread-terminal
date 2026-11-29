@@ -62,7 +62,7 @@ export default function GuidancePage() {
   }, [ticker]);
 
   return (
-    <div className="space-y-6">
+    <div className="phone-guidance space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">管理层指引数据</h1>
@@ -115,13 +115,13 @@ export default function GuidancePage() {
                         >
                           {meta.icon}
                         </span>
-                        <span className="flex-1">
+                        <span className="min-w-0 flex-1">
                           <span className="block text-sm font-medium text-terminal-fg">{it.title}</span>
                           {it.date && <span className="text-xs text-terminal-muted">{it.date}</span>}
                         </span>
                         {label && (
                           <span
-                            className={`hidden rounded border px-1.5 py-0.5 text-xxs sm:inline ${meta.cls}`}
+                            className={`phone-guidance-kind rounded border px-1.5 py-0.5 text-xxs ${meta.cls}`}
                           >
                             {label}
                           </span>

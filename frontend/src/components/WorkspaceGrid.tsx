@@ -160,6 +160,8 @@ export default function WorkspaceGrid({
   };
 
   const handlePointerDown = (e: RPointerEvent<HTMLDivElement>) => {
+    // Phone reading mode never starts a drag or resize while swiping a panel.
+    if (window.innerWidth <= 900) return;
     const target = e.target as HTMLElement;
     // 拖拽手柄: 显式 data-drag, 或面板标题栏(.panel-header); 缩放手柄: data-resize
     const dragEl = target.closest("[data-drag]") || target.closest(".panel-header");
@@ -232,6 +234,7 @@ export default function WorkspaceGrid({
     <div
       ref={containerRef}
       className="workspace-grid relative w-full"
+      data-phone-layout="reading-stack"
       style={{ height: containerHeight }}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
@@ -246,7 +249,7 @@ export default function WorkspaceGrid({
           <div
             key={id}
             data-item-id={id}
-            className="absolute"
+            className="workspace-item absolute"
             onMouseEnter={() => setHoveredId(id)}
             onMouseLeave={() => setHoveredId((h) => (h === id ? null : h))}
             style={{
@@ -275,7 +278,7 @@ export default function WorkspaceGrid({
         <button
           type="button"
           onClick={resetLayout}
-          className="absolute right-0 -top-9 z-20 rounded border border-terminal-border bg-terminal-panel px-2 py-1 text-[11px] text-terminal-muted transition-colors hover:text-terminal-text"
+          className="workspace-reset absolute right-0 -top-9 z-20 rounded border border-terminal-border bg-terminal-panel px-2 py-1 text-[11px] text-terminal-muted transition-colors hover:text-terminal-text"
         >
           重置布局
         </button>
