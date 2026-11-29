@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 import threading
 from datetime import date, datetime, timezone
-from xml.etree import ElementTree as ET
+from app.utils import safe_xml
 
 import httpx
 
@@ -178,7 +178,7 @@ def parse_treasury_csv(text: str) -> list[tuple[str, float]]:
 
 
 def parse_fomc_rss(text: str) -> list[dict]:
-    root = ET.fromstring(text)
+    root = safe_xml.fromstring(text)
     items = []
     for item in root.findall(".//item"):
         title = (item.findtext("title") or "").strip()

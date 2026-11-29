@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlsplit
-from xml.etree import ElementTree as ET
+from app.utils import safe_xml
 
 import httpx
 
@@ -98,7 +98,7 @@ def _key(text):
 
 
 def parse_feed(raw, provider, ticker, now, days):
-    root = ET.fromstring(raw)
+    root = safe_xml.fromstring(raw)
     output = []
     aliases = _NAMES.get(ticker, (ticker, ticker))
     for node in root.findall("./channel/item")[:100]:

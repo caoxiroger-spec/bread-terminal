@@ -90,15 +90,59 @@ export function usePortfolio() {
   }, [repo]);
 
   const savePlanned = useCallback(async (next: PlannedBook) => {
-    setBooks((current) => current.some((book) => book.planId === next.planId)
-      ? current.map((book) => book.planId === next.planId ? next : book)
-      : [...current, next]);
-    await repo.writeBook(next);
+    let previous: PlannedBook | undefined;
+    let existed = false;
+    setBooks((current) => {
+      const found = current.find((book) => book.planId === next.planId);
+      existed = found !== undefined;
+      previous = found;
+      return found
+        ? current.map((book) => book.planId === next.planId ? next : book)
+        : [...current, next];
+    });
+    try {
+      await repo.writeBook(next);
+      setError(null);
+    } catch (reason) {
+      setBooks((current) => {
+        const currentBook = current.find((book) => book.planId === next.planId);
+        if (currentBook !== next) return current;
+        if (existed) {
+          return current.map((book) => book === next ? previous as PlannedBook : book);
+        }
+        return current.filter((book) => book !== next);
+      });
+      setError(reason instanceof Error ? reason.message : "持仓规划保存失败");
+      throw reason;
+    }
   }, [repo]);
 
   const savePlan = useCallback(async (next: ScenarioPlan) => {
-    setPlans((current) => current.some((plan) => plan.id === next.id) ? current.map((plan) => plan.id === next.id ? next : plan) : [...current, next]);
-    await repo.writePlan(next);
+    let previous: ScenarioPlan | undefined;
+    let existed = false;
+    setPlans((current) => {
+      const found = current.find((plan) => plan.id === next.id);
+      existed = found !== undefined;
+      previous = found;
+      return found
+        ? current.map((plan) => plan.id === next.id ? next : plan)
+        : [...current, next];
+    });
+    try {
+      await repo.writePlan(next);
+      setError(null);
+    } catch (reason) {
+      setPlans((current) => {
+        const currentPlan = current.find((plan) => plan.id === next.id);
+        if (currentPlan !== next) return current;
+        if (existed) {
+          return current.map((plan) => plan === next ? previous as ScenarioPlan : plan);
+        }
+        return current.filter((plan) => plan !== next);
+      });
+      setError(reason instanceof Error ? reason.message : "方案保存失败");
+      throw reason;
+    }
   }, [repo]);
 
   const selectPlan = useCallback(async (id: string | null) => {

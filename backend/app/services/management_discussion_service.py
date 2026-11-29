@@ -5,7 +5,7 @@ import html
 import logging
 import time
 import urllib.parse
-import xml.etree.ElementTree as ET
+from app.utils import safe_xml
 from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Dict, List
@@ -36,7 +36,7 @@ def _news_items(ticker: str, company_name: str) -> List[Dict[str, Any]]:
     try:
         response = httpx.get(url, headers={"User-Agent": "Bread-terminal/1.0"}, timeout=5.0)
         response.raise_for_status()
-        root = ET.fromstring(response.content)
+        root = safe_xml.fromstring(response.content)
     except Exception as exc:
         log.debug("Google News RSS failed for %s: %s", ticker, exc)
         return []

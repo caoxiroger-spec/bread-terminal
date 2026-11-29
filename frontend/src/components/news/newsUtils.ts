@@ -1,4 +1,5 @@
 import type { NewsImportance, StockNewsArticle, StockNewsResponse } from "./types";
+import { safeExternalUrl } from "@/utils/url";
 
 export const importanceLabels: Record<NewsImportance, string> = {
   high: "高重要", medium: "中重要", low: "低重要",
@@ -47,12 +48,7 @@ export function sortArticles(articles: StockNewsArticle[], sort: "latest" | "imp
 }
 
 export function safeNewsUrl(value: string) {
-  try {
-    const url = new URL(value);
-    return ["https:", "http:"].includes(url.protocol) ? url.href : null;
-  } catch {
-    return null;
-  }
+  return safeExternalUrl(value);
 }
 
 function comparableText(value: string) {

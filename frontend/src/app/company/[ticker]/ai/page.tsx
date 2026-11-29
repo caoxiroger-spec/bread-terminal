@@ -4,6 +4,10 @@ import { useParams } from "next/navigation";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { apiUrl } from "@/services/api";
+import { SafeExternalLink } from "@/utils/SafeExternalLink";
+import { safeExternalUrl } from "@/utils/url";
+import { readResearchResponse } from "@/utils/aiResearch";
+import { parseSseData, takeSseBlocks } from "@/utils/sse";
 
 type AiError = { code?: string; message?: string };
 
@@ -111,6 +115,12 @@ export default function AIPage() {
   const [useStream, setUseStream] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
 
+  useEffect(() => {
+    return () => {
+      abortRef.current?.abort();
+    };
+  }, []);
+
   // 加载模型名与连接状态(不发起模型调用)
   useEffect(() => {
     let alive = true;
@@ -132,6 +142,25 @@ export default function AIPage() {
     }
   }, []);
 
+  const applySsePayload = (
+    payload: { type?: string; text?: string; stage?: string; data?: ResearchResult },
+    streamed: string,
+  ) => {
+    let nextStreamed = streamed;
+    let result: ResearchResult | undefined;
+    if (payload.type === "delta" && payload.text) {
+      nextStreamed = streamed + payload.text;
+      setStreamText(nextStreamed);
+    } else if (payload.type === "status" && payload.stage) {
+      setStage(payload.stage);
+    } else if (payload.type === "result" && payload.data) {
+      result = payload.data;
+    } else if (payload.type === "error" && payload.data) {
+      result = payload.data;
+    }
+    return { streamed: nextStreamed, result };
+  };
+
   const callStream = async (signal: AbortSignal): Promise<ResearchResult | null> => {
     const res = await fetch(apiUrl("/ai/research/stream"), {
       method: "POST",
@@ -148,32 +177,27 @@ export default function AIPage() {
     let buffer = "";
     let final: ResearchResult | null = null;
     let streamed = "";
+    const consume = (chunk: string, flush: boolean) => {
+      const taken = takeSseBlocks(chunk, flush);
+      for (const block of taken.blocks) {
+        const payload = parseSseData(block) as {
+          type?: string; text?: string; stage?: string; data?: ResearchResult;
+        } | undefined;
+        if (!payload) continue;
+        const applied = applySsePayload(payload, streamed);
+        streamed = applied.streamed;
+        if (applied.result) final = applied.result;
+      }
+      return taken.rest;
+    };
     for (;;) {
       const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      const blocks = buffer.split("\n\n");
-      buffer = blocks.pop() ?? "";
-      for (const block of blocks) {
-        const line = block.split("\n").find((item) => item.startsWith("data:"));
-        if (!line) continue;
-        let payload: { type?: string; text?: string; stage?: string; data?: ResearchResult };
-        try {
-          payload = JSON.parse(line.slice(5).trim());
-        } catch {
-          continue;
-        }
-        if (payload.type === "delta" && payload.text) {
-          streamed += payload.text;
-          setStreamText(streamed);
-        } else if (payload.type === "status" && payload.stage) {
-          setStage(payload.stage);
-        } else if (payload.type === "result" && payload.data) {
-          final = payload.data;
-        } else if (payload.type === "error" && payload.data) {
-          final = payload.data;
-        }
+      if (done) {
+        buffer += decoder.decode();
+        consume(buffer, true);
+        break;
       }
+      buffer = consume(buffer + decoder.decode(value, { stream: true }), false);
     }
     return final;
   };
@@ -185,7 +209,7 @@ export default function AIPage() {
       body: JSON.stringify({ ticker, question }),
       signal,
     });
-    return (await res.json()) as ResearchResult;
+    return readResearchResponse<ResearchResult>(res);
   };
 
   const ask = async () => {
@@ -193,6 +217,7 @@ export default function AIPage() {
       setError("请先输入研究问题。");
       return;
     }
+    abortRef.current?.abort();
     const controller = new AbortController();
     abortRef.current = controller;
     setLoading(true);
@@ -242,7 +267,10 @@ export default function AIPage() {
     <div className="phone-ai space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">AI Investment Research</h1>
-        <Link href={`/company/${ticker}`} className="text-sm text-blue-400">
+        <Link
+          href={`/company/${encodeURIComponent(String(ticker ?? ""))}`}
+          className="text-sm text-blue-400"
+        >
           ← 返回概览
         </Link>
       </div>
@@ -422,15 +450,10 @@ export default function AIPage() {
                         [{citation.source_id}]
                       </span>
                       <span className="flex-1">{citation.claim}</span>
-                      {source?.url ? (
-                        <a
-                          href={source.url}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-blue-400 underline"
-                        >
-                          {source.source || source.title || "原始来源"}
-                        </a>
+                      {safeExternalUrl(source?.url) ? (
+                        <SafeExternalLink url={source?.url} className="text-blue-400 underline">
+                          {source?.source || source?.title || "原始来源"}
+                        </SafeExternalLink>
                       ) : (
                         <span className="text-amber-300 text-xs">来源不可用</span>
                       )}
@@ -450,11 +473,11 @@ export default function AIPage() {
                     <span className="font-mono text-xs">[{source.source_id}]</span>
                     <span className="flex-1">{source.title}</span>
                     <span className="text-xs">{source.published_at}</span>
-                    {source.url && (
-                      <a href={source.url} target="_blank" rel="noreferrer" className="text-blue-400 underline">
+                    {safeExternalUrl(source.url) ? (
+                      <SafeExternalLink url={source.url} className="text-blue-400 underline">
                         原文
-                      </a>
-                    )}
+                      </SafeExternalLink>
+                    ) : null}
                   </li>
                 ))}
               </ul>

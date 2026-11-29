@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 import hashlib
 import urllib.parse
-import xml.etree.ElementTree as ET
+from app.utils import safe_xml
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -92,7 +92,7 @@ def _fetch_google_news(query: str, page_size: int) -> List[Dict[str, Any]]:
     try:
         response = httpx.get(rss_url, headers={"User-Agent": "Bread-terminal/1.0"}, timeout=6.0)
         response.raise_for_status()
-        root = ET.fromstring(response.content)
+        root = safe_xml.fromstring(response.content)
     except Exception:
         return []
     out = []

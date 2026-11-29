@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import "./bonds.css";
+import { SafeExternalLink } from "@/utils/SafeExternalLink";
 
 type Price = {
   available?: boolean;
@@ -264,9 +265,9 @@ function CorporateBondsPage() {
             <dt>交易所年收益率</dt><dd>{numberText(selectedBond.yield_pa_percent, 4, "%")}。{selectedBond.yield_label || "无官方年收益率"}。{selectedBond.yield_disclaimer || "若无官方收益率，本页不把票息当作 YTM，也不在约定不清时自行估算。"} YTW/YTC：{selectedBond.ytw == null && selectedBond.ytc == null ? "来源未单独给出，不混称" : `${numberText(selectedBond.ytw, 4, "%")} / ${numberText(selectedBond.ytc, 4, "%")}`}</dd>
             <dt>来源</dt><dd>
               <div>{selectedBond.source_name}</div>
-              {selectedBond.source_url && <div><a href={selectedBond.source_url} target="_blank" rel="noreferrer">债券原文页</a></div>}
-              {selectedBond.price_source_url && <div><a href={selectedBond.price_source_url} target="_blank" rel="noreferrer">价格接口</a></div>}
-              {selectedBond.terms_source_url && <div><a href={selectedBond.terms_source_url} target="_blank" rel="noreferrer">条款与收益率接口</a></div>}
+              {selectedBond.source_url && <div><SafeExternalLink url={selectedBond.source_url}>债券原文页</SafeExternalLink></div>}
+              {selectedBond.price_source_url && <div><SafeExternalLink url={selectedBond.price_source_url}>价格接口</SafeExternalLink></div>}
+              {selectedBond.terms_source_url && <div><SafeExternalLink url={selectedBond.terms_source_url}>条款与收益率接口</SafeExternalLink></div>}
               <div>更新频率：{selectedBond.frequency || selectedBond.price?.frequency}</div>
             </dd>
           </dl>

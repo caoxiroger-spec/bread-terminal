@@ -52,3 +52,17 @@ export function parseNumericInput(text: string) {
   if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(normalized) || !Number.isFinite(Number(normalized))) return null;
   return Number(normalized);
 }
+
+export function workbookPath(ticker: string, suffix = "") {
+  return `/${encodeURIComponent(ticker)}${suffix}`;
+}
+
+export function workbenchHref(ticker: string, view: string) {
+  return `/?ticker=${encodeURIComponent(ticker)}&view=${encodeURIComponent(view)}`;
+}
+
+export function workbookQuoteUrl(ticker: string, currency: string) {
+  const encodedTicker = encodeURIComponent(ticker);
+  const encodedCurrency = encodeURIComponent(currency);
+  return `/api/workbooks/${encodedTicker}/quote?currency=${encodedCurrency}`;
+}

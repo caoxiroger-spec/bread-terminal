@@ -3,6 +3,8 @@ import io
 import posixpath
 from zipfile import ZipFile, ZIP_DEFLATED
 from xml.etree import ElementTree as ET
+
+from app.utils import safe_xml
 from openpyxl import load_workbook
 from openpyxl.comments import Comment
 from openpyxl.comments.comment_sheet import CommentSheet, CommentRecord
@@ -27,9 +29,14 @@ def add_rationales(content, edits, case, revision):
         sheet, address = key.rsplit("!", 1)
         book[sheet][address].comment = Comment(f"{case} / r{revision}\n{reason}", "Bread-terminal") if reason else None
         changed.add(sheet)
-    wb = ET.fromstring(parts["xl/workbook.xml"])
-    wb_rels = {node.get("Id"): node.get("Target") for node in ET.fromstring(parts["xl/_rels/workbook.xml.rels"])}
-    ct = ET.fromstring(parts["[Content_Types].xml"])
+    wb = safe_xml.fromstring_workbook(parts["xl/workbook.xml"])
+    wb_rels = {
+        node.get("Id"): node.get("Target")
+        for node in safe_xml.fromstring_workbook(
+            parts["xl/_rels/workbook.xml.rels"]
+        )
+    }
+    ct = safe_xml.fromstring_workbook(parts["[Content_Types].xml"])
     for index, sheet in enumerate(wb.find(f"{{{S}}}sheets"), 1):
         name = sheet.get("name")
         if name not in changed:
@@ -37,7 +44,11 @@ def add_rationales(content, edits, case, revision):
         target = wb_rels[sheet.get(f"{{{O}}}id")]
         path = target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join("xl", target))
         rel_path = posixpath.join(posixpath.dirname(path), "_rels", posixpath.basename(path) + ".rels")
-        rels = ET.fromstring(parts[rel_path]) if rel_path in parts else ET.Element(f"{{{R}}}Relationships")
+        rels = (
+            safe_xml.fromstring_workbook(parts[rel_path])
+            if rel_path in parts
+            else ET.Element(f"{{{R}}}Relationships")
+        )
         def relation(kind, default_path):
             existing = next((node for node in rels if node.get("Type") == f"{O}/{kind}"), None)
             if existing is None:
@@ -53,7 +64,7 @@ def add_rationales(content, edits, case, revision):
         comments = CommentSheet.from_comments(records)
         parts[comment_path] = tostring(comments.to_tree())
         parts[vml_path] = comments.write_shapes(fromstring(parts[vml_path]) if vml_path in parts else None)
-        root = ET.fromstring(parts[path])
+        root = safe_xml.fromstring_workbook(parts[path])
         legacy = root.find(f"{{{S}}}legacyDrawing")
         if legacy is None:
             legacy = ET.Element(f"{{{S}}}legacyDrawing")

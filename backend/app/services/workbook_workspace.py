@@ -15,6 +15,8 @@ from weakref import WeakKeyDictionary
 from zipfile import ZipFile, ZIP_DEFLATED
 from xml.etree import ElementTree as ET
 
+from app.utils import safe_xml
+
 from openpyxl import load_workbook
 from sqlalchemy import select, update, insert
 
@@ -325,8 +327,8 @@ def export_original(ticker, case, revision, allow_incomplete=False):
     output = io.BytesIO()
     # Patch the original ZIP parts only; keep styles, drawings, links and formulas.
     with ZipFile(io.BytesIO(source["bytes"])) as original, ZipFile(output, "w", ZIP_DEFLATED) as target:
-        workbook = ET.fromstring(original.read("xl/workbook.xml"))
-        rels = ET.fromstring(original.read("xl/_rels/workbook.xml.rels"))
+        workbook = safe_xml.fromstring_workbook(original.read("xl/workbook.xml"))
+        rels = safe_xml.fromstring_workbook(original.read("xl/_rels/workbook.xml.rels"))
         paths = {rel.attrib["Id"]: rel.attrib["Target"].lstrip("/") for rel in rels}
         sheets = {}
         for sheet in workbook.find(q("sheets")):
@@ -336,7 +338,7 @@ def export_original(ticker, case, revision, allow_incomplete=False):
             content = original.read(info.filename)
             if info.filename in sheets:
                 sheet = sheets[info.filename]
-                root = ET.fromstring(content)
+                root = safe_xml.fromstring_workbook(content)
                 for cell in root.findall(".//s:sheetData/s:row/s:c", ns):
                     key = f"{sheet}!{cell.attrib['r']}"
                     edit = edits.get(key, {})
@@ -407,8 +409,13 @@ def create_from_template(ticker, template_ticker, company_name):
     required = [cell["key"] for cell in source["cells"].values() if cell["editable"] and not cell["formula"]]
     output = io.BytesIO()
     with ZipFile(io.BytesIO(source["bytes"])) as original, ZipFile(output, "w", ZIP_DEFLATED) as target:
-        workbook = ET.fromstring(original.read("xl/workbook.xml"))
-        rels = {rel.attrib["Id"]: rel.attrib["Target"].lstrip("/") for rel in ET.fromstring(original.read("xl/_rels/workbook.xml.rels"))}
+        workbook = safe_xml.fromstring_workbook(original.read("xl/workbook.xml"))
+        rels = {
+            rel.attrib["Id"]: rel.attrib["Target"].lstrip("/")
+            for rel in safe_xml.fromstring_workbook(
+                original.read("xl/_rels/workbook.xml.rels")
+            )
+        }
         sheets = {}
         for sheet in workbook.find(q("sheets")):
             path = rels[sheet.attrib["{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id"]]
@@ -417,7 +424,8 @@ def create_from_template(ticker, template_ticker, company_name):
         for info in original.infolist():
             content = original.read(info.filename)
             if info.filename in sheets:
-                sheet = sheets[info.filename]; root = ET.fromstring(content)
+                sheet = sheets[info.filename]
+                root = safe_xml.fromstring_workbook(content)
                 for cell in root.findall(".//s:sheetData/s:row/s:c", ns):
                     address = cell.attrib["r"]; key = f"{sheet}!{address}"
                     if cell.find(q("f")) is not None:
@@ -435,7 +443,7 @@ def create_from_template(ticker, template_ticker, company_name):
                             text_node.text = (text_node.text or "").replace(old_name, company_name).replace(template_ticker, ticker)
                 content = ET.tostring(root, encoding="utf-8", xml_declaration=True)
             elif info.filename == "xl/sharedStrings.xml":
-                root = ET.fromstring(content)
+                root = safe_xml.fromstring_workbook(content)
                 for text_node in root.findall(".//s:t", ns):
                     text_node.text = (text_node.text or "").replace(old_name, company_name).replace(template_ticker, ticker)
                 content = ET.tostring(root, encoding="utf-8", xml_declaration=True)

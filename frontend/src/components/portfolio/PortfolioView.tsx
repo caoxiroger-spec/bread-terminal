@@ -106,12 +106,32 @@ export default function PortfolioView() {
       </div>
       <div className="pf-actions pf-import-actions">
         <label className="primary">导入快照
-          <input aria-label="导入快照" type="file" accept="application/json" className="pf-file-input" onChange={(event) => void onFile(event.target.files?.[0], "snapshot")} />
+          <input
+            aria-label="导入快照"
+            type="file"
+            accept="application/json"
+            className="pf-file-input"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              void onFile(file, "snapshot");
+            }}
+          />
         </label>
         <Link href="/portfolio/planner" className="primary">进入规划器</Link>
         <details className="pf-more-actions"><summary>数据管理与更多操作</summary><div className="pf-actions">
         <label>导入方案包
-          <input aria-label="导入方案包" type="file" accept="application/json" className="pf-file-input" onChange={(event) => void onFile(event.target.files?.[0], "bundle")} />
+          <input
+            aria-label="导入方案包"
+            type="file"
+            accept="application/json"
+            className="pf-file-input"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.target.value = "";
+              void onFile(file, "bundle");
+            }}
+          />
         </label>
         <button type="button" onClick={() => snapshot && download("synthetic-snapshot.json", portfolio.exportSnapshotText())} disabled={!snapshot}>导出快照</button>
         <button type="button" onClick={() => snapshot && download("synthetic-planner-bundle.json", portfolio.exportBundleText())} disabled={!snapshot}>导出方案</button>

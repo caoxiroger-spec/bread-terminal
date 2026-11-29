@@ -17,7 +17,7 @@ import json
 import os
 import time
 import urllib.parse
-import xml.etree.ElementTree as ET
+from app.utils import safe_xml
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -102,7 +102,7 @@ class SocialAggregateProvider(XProvider):
         try:
             # 5s 超时:该源被限流时快速失败,避免前端长时间等待
             raw = _http_get(url, timeout=5, retries=0)
-            root = ET.fromstring(raw)
+            root = safe_xml.fromstring(raw)
         except Exception:
             return []
         items = root.findall(".//item")

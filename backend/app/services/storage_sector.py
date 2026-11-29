@@ -13,7 +13,7 @@ import os
 import re
 import threading
 import time
-import xml.etree.ElementTree as ET
+from app.utils import safe_xml
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -180,7 +180,7 @@ def parse_dram(html, source):
 
 
 def parse_feed(text, source):
-    root = ET.fromstring(text)
+    root = safe_xml.fromstring(text)
     events = []
     for node in root.findall('.//item')[:80]:
         title = node.findtext('title') or ''

@@ -69,6 +69,15 @@ describe("portfolio pages", () => {
     expect(await screen.findAllByText("ALPHA 合成普通股")).not.toHaveLength(0);
   });
 
+  it("resets the file picker after a snapshot is chosen so the same file can be reselected", async () => {
+    render(<PortfolioView />);
+    const input = screen.getByLabelText("导入快照") as HTMLInputElement;
+    const bad = new File(["{"], "bad.json", { type: "application/json" });
+    await act(async () => { chooseFile(input, bad); });
+    expect(input.value).toBe("");
+    expect(await screen.findByRole("alert")).toHaveTextContent("JSON");
+  });
+
   it("links portfolio from the sidebar on the planner route", () => {
     nav.pathname = "/portfolio/planner";
     render(<Sidebar />);
