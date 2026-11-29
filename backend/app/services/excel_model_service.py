@@ -11,13 +11,13 @@ import re
 import threading
 from contextlib import closing
 from copy import deepcopy
-from math import isfinite
 from datetime import datetime, timezone
+from math import isfinite
 from pathlib import Path
-from app.services.fx import infer_quote_currency
-from typing import Any, Dict, Iterable, Optional
+from typing import Any, Dict, Optional
 
 from app.config import settings
+from app.services.fx import infer_quote_currency
 
 log = logging.getLogger(__name__)
 

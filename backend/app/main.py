@@ -8,13 +8,29 @@ from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
-from app.api import alerts, ai, company, dcf, export, guidance, management, market, news, system, user, watchlist, x
+from app.api import (
+    ai,
+    alerts,
+    company,
+    dcf,
+    export,
+    guidance,
+    management,
+    market,
+    news,
+    stock_news,
+    system,
+    user,
+    watchlist,
+    workbooks,
+    x,
+)
+from app.api import corporate_bonds as corporate_bonds_api
+from app.api import storage_sector as storage_sector_api
 from app.config import settings
 from app.security import TRUSTED_ORIGIN_REGEX, is_trusted_origin
-from app.api import stock_news, workbooks
-from app.services import workbook_monitor, storage_sector
-from app.api import storage_sector as storage_sector_api
-from app.api import corporate_bonds as corporate_bonds_api
+from app.services import storage_sector, workbook_monitor
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):

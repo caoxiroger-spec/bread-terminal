@@ -1,6 +1,7 @@
-from concurrent.futures import ThreadPoolExecutor
 import re
-from app.services import company_service, stock_news_service, cache, public_estimates
+from concurrent.futures import ThreadPoolExecutor
+
+from app.services import cache, company_service, public_estimates, stock_news_service
 
 
 def get_opinions(ticker):

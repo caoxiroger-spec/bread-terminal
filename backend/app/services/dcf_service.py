@@ -9,8 +9,13 @@ from typing import Any, Dict, List, Optional
 from app.dcf.engine import DCFInputs, run_dcf, validate_inputs
 from app.dcf.scenarios import build_scenario_inputs
 from app.dcf.wacc import WACCInputs, compute_wacc
-from app.schemas.dcf import DCFCalculateRequest, DCFResultOut, ScenarioResult, SensitivityRequest, SensitivityResult
-
+from app.schemas.dcf import (
+    DCFCalculateRequest,
+    DCFResultOut,
+    ScenarioResult,
+    SensitivityRequest,
+    SensitivityResult,
+)
 
 
 def _assumption_map(req) -> Dict[str, float]:
@@ -222,7 +227,7 @@ def calculate(req: DCFCalculateRequest, price: Optional[float] = None) -> DCFRes
         out.probability_weighted_intrinsic = sum(
             scenarios[name].intrinsic_per_share * p for name, p in probs.items() if p > 0
         )
-    from app.schemas.dcf import ProbabilityWeighting, DCFBridgeStep
+    from app.schemas.dcf import DCFBridgeStep, ProbabilityWeighting
     out.probability_weighting = ProbabilityWeighting(
         probabilities=probs, normalized=normalized, sum=prob_sum,
         weighted_intrinsic=out.probability_weighted_intrinsic, note=note,
@@ -362,7 +367,7 @@ def cross_check(req, dcf_intrinsic: Optional[float] = None) -> Any:
         median = statistical_median(available)
         consensus = sum(available) / len(available)
 
-    from app.schemas.dcf import CrossCheckResult, CrossCheckMethod
+    from app.schemas.dcf import CrossCheckMethod, CrossCheckResult
     return CrossCheckResult(
         ticker=req.ticker,
         currency=req.currency,
@@ -396,7 +401,7 @@ def scenario_matrix(req) -> Any:
     )
     result = build_scenario_matrix(matrix_inputs)
 
-    from app.schemas.dcf import ScenarioMatrixResult, MatrixCombination, MatrixStats
+    from app.schemas.dcf import MatrixCombination, MatrixStats, ScenarioMatrixResult
     return ScenarioMatrixResult(
         ticker=req.ticker,
         dimensions=result["dimensions"],

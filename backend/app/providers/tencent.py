@@ -12,10 +12,10 @@
 from __future__ import annotations
 
 import re
-from math import isfinite
 from datetime import datetime
-from zoneinfo import ZoneInfo
+from math import isfinite
 from typing import Any, Dict, List, Optional
+from zoneinfo import ZoneInfo
 
 import httpx
 

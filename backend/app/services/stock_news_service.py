@@ -8,11 +8,11 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from urllib.parse import urlencode, urlsplit
-from app.utils import safe_xml
 
 import httpx
 
 from app.services import cache
+from app.utils import safe_xml
 
 _NAMES = {
     "NVDA": ("NVIDIA", "英伟达"), "AMD": ("Advanced Micro Devices", "AMD"),

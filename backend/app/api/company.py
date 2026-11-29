@@ -1,7 +1,6 @@
 """公司相关 API。"""
 from __future__ import annotations
 
-import time
 import math
 from datetime import date, datetime, timedelta, timezone
 from typing import List

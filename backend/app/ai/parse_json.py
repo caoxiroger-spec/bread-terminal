@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, Optional, Tuple
+from typing import Optional, Tuple
 
 
 def parse_llm_json_object(text: str) -> Tuple[Optional[dict], Optional[str]]:

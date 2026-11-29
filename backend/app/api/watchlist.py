@@ -9,7 +9,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
-from app.models import Company, User, Watchlist
+from app.models import Company, Watchlist
+from app.services import company_service
 from app.services.user_service import get_or_create_company, get_or_create_demo_user
 
 router = APIRouter(prefix="/watchlist", tags=["watchlist"])

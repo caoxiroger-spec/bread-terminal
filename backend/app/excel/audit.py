@@ -12,7 +12,6 @@ from math import isclose, isfinite
 from typing import Any, Dict, List
 
 from app.dcf.engine import compute_enterprise_value
-
 from app.excel.models import ExcelModel, safe_num
 
 

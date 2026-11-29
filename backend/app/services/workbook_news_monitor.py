@@ -1,9 +1,12 @@
 """Deduplicated material-news review events, separate from price signals."""
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import select, insert
+
+from sqlalchemy import insert, select
 from sqlalchemy.exc import IntegrityError
+
 from app.models.workbook import workbook_news_events as events
-from app.services import workbook_workspace as workspace, stock_news_service
+from app.services import stock_news_service
+from app.services import workbook_workspace as workspace
 
 
 def scan(ticker):

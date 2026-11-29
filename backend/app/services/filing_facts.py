@@ -1,6 +1,8 @@
 """Free SEC company facts, with explicit period/unit/accession provenance."""
 from datetime import date, datetime, timezone
+
 import httpx
+
 from app.config import settings
 from app.services import cache
 from app.services.management_discussion_service import _SEC_CIK

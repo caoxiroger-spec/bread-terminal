@@ -1,6 +1,6 @@
 """Conservative facts extracted from explicitly dated quarterly issuer releases."""
-from datetime import datetime
 import re
+from datetime import datetime
 
 
 def extract_reported_facts(text, url, filed):

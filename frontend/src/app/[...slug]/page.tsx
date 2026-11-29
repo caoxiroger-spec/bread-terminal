@@ -4,22 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import PlaceholderPage from "@/components/layout/PlaceholderPage";
 import { getDefaultTicker } from "@/utils/ticker";
-
-const ROUTE_MAP: Record<string, string> = {
-  dcf: "dcf",
-  sensitivity: "sensitivity",
-  "scenario-matrix": "scenario-matrix",
-  scenario: "scenario-matrix",
-  "cross-check": "cross-check",
-  "ai-research": "ai",
-  ai: "ai",
-  financials: "financials",
-  guidance: "guidance",
-  x: "x",
-  "x-insights": "x",
-  export: "export",
-  comparables: "cross-check",
-};
+import { fallbackRouteHref } from "./fallbackRoute";
 
 const LABELS: Record<string, string> = {
   dcf: "DCF 估值模型",
@@ -45,19 +30,17 @@ export default function FallbackRoute({ params }: { params: { slug: string[] } }
   const [ready, setReady] = useState(false);
   const title = useMemo(() => formatTitle(params.slug), [params.slug]);
   const path = "/" + params.slug.join("/");
-  const target = ROUTE_MAP[params.slug[0]?.toLowerCase() ?? ""];
+  const dest = fallbackRouteHref(params.slug, getDefaultTicker());
 
   useEffect(() => {
-    if (!target || !params.slug.length) {
+    if (!dest || !params.slug.length) {
       setReady(true);
       return;
     }
-    const ticker = getDefaultTicker();
-    const dest = `/company/${ticker}/${target}`;
     router.replace(dest);
-  }, [params.slug, router, target]);
+  }, [params.slug, router, dest]);
 
-  if (target && !ready) {
+  if (dest && !ready) {
     return (
       <div className="min-h-[calc(100vh-3.5rem)] flex items-center justify-center px-6">
         <div className="panel max-w-md w-full p-6 text-center">

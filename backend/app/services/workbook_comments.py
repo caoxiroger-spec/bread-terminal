@@ -1,18 +1,19 @@
 """Add rationale comments without reserializing the original workbook."""
 import io
 import posixpath
-from zipfile import ZipFile, ZIP_DEFLATED
 from xml.etree import ElementTree as ET
+from zipfile import ZIP_DEFLATED, ZipFile
 
-from app.utils import safe_xml
 from openpyxl import load_workbook
 from openpyxl.comments import Comment
-from openpyxl.comments.comment_sheet import CommentSheet, CommentRecord
-from openpyxl.xml.functions import tostring, fromstring
+from openpyxl.comments.comment_sheet import CommentRecord, CommentSheet
+from openpyxl.xml.functions import fromstring, tostring
+
+from app.utils import safe_xml
 
 S = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 R = "http://schemas.openxmlformats.org/package/2006/relationships"
-O = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+OFFICE_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 C = "http://schemas.openxmlformats.org/package/2006/content-types"
 
 
@@ -41,7 +42,7 @@ def add_rationales(content, edits, case, revision):
         name = sheet.get("name")
         if name not in changed:
             continue
-        target = wb_rels[sheet.get(f"{{{O}}}id")]
+        target = wb_rels[sheet.get(f"{{{OFFICE_NS}}}id")]
         path = target.lstrip("/") if target.startswith("/") else posixpath.normpath(posixpath.join("xl", target))
         rel_path = posixpath.join(posixpath.dirname(path), "_rels", posixpath.basename(path) + ".rels")
         rels = (
@@ -50,12 +51,13 @@ def add_rationales(content, edits, case, revision):
             else ET.Element(f"{{{R}}}Relationships")
         )
         def relation(kind, default_path):
-            existing = next((node for node in rels if node.get("Type") == f"{O}/{kind}"), None)
+            existing = next((node for node in rels if node.get("Type") == f"{OFFICE_NS}/{kind}"), None)
             if existing is None:
                 ids = {node.get("Id") for node in rels}
                 identifier = f"bread{kind}"
-                while identifier in ids: identifier += "_"
-                existing = ET.SubElement(rels, f"{{{R}}}Relationship", {"Id": identifier, "Type": f"{O}/{kind}", "Target": "/" + default_path})
+                while identifier in ids:
+                    identifier += "_"
+                existing = ET.SubElement(rels, f"{{{R}}}Relationship", {"Id": identifier, "Type": f"{OFFICE_NS}/{kind}", "Target": "/" + default_path})
             location = existing.get("Target")
             return existing.get("Id"), location.lstrip("/") if location.startswith("/") else posixpath.normpath(posixpath.join(posixpath.dirname(path), location))
         _, comment_path = relation("comments", f"xl/comments/bread{index}.xml")
@@ -77,7 +79,7 @@ def add_rationales(content, edits, case, revision):
             following = {"legacyDrawingHF", "picture", "oleObjects", "controls", "webPublishItems", "tableParts", "extLst"}
             position = next((i for i, node in enumerate(root) if node.tag.split("}")[-1] in following), len(root))
             root.insert(position, legacy)
-        legacy.set(f"{{{O}}}id", vml_id)
+        legacy.set(f"{{{OFFICE_NS}}}id", vml_id)
         parts[path] = ET.tostring(root, encoding="utf-8", xml_declaration=True)
         parts[rel_path] = ET.tostring(rels, encoding="utf-8", xml_declaration=True)
         if not any(node.get("PartName") == "/" + comment_path for node in ct):
@@ -88,5 +90,6 @@ def add_rationales(content, edits, case, revision):
     book.close()
     output = io.BytesIO()
     with ZipFile(output, "w", ZIP_DEFLATED) as archive:
-        for name, raw in parts.items(): archive.writestr(infos.get(name, name), raw)
+        for name, raw in parts.items():
+            archive.writestr(infos.get(name, name), raw)
     return output.getvalue()

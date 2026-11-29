@@ -15,7 +15,8 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeoutError
+from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import TimeoutError as FutureTimeoutError
 from typing import Any, Dict, Optional
 
 from app.providers.registry import get_market_data_provider
@@ -409,8 +410,8 @@ def build_default_assumptions(ticker: str) -> Dict[str, Any]:
     implied_tgr = None
     if price and price > 0 and revenue and ebit_margin is not None and shares:
         try:
+            from app.schemas.dcf import DCFAssumptionIn, DCFCalculateRequest
             from app.services.dcf_service import reverse_dcf
-            from app.schemas.dcf import DCFCalculateRequest, DCFAssumptionIn
             req = DCFCalculateRequest(
                 ticker=ticker,
                 forecast_years=5,
@@ -492,8 +493,8 @@ def build_default_assumptions(ticker: str) -> Dict[str, Any]:
     }
     try:
         from app.dcf.engine import run_dcf, validate_inputs
-        from app.services.dcf_service import _build_inputs
         from app.schemas.dcf import DCFCalculateRequest
+        from app.services.dcf_service import _build_inputs
         inputs = _build_inputs(DCFCalculateRequest(**request_body), asm)
         validate_inputs(inputs)
         base_intrinsic = run_dcf(inputs).intrinsic_per_share

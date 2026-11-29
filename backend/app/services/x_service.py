@@ -9,14 +9,14 @@ Pipeline: 抓取 → 去重 → 分类(17类)→ 情绪分析 → 来源评分 �
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 from app.ai.parse_json import parse_llm_json_object
 from app.ai.registry import get_llm_provider
 from app.config import settings
 from app.providers.registry import get_x_provider
 from app.services import cache
-from app.x_analyze import analyze_post, analyze_sentiment, classify_topic, source_score
+from app.x_analyze import analyze_post
 
 
 def _load_posts(ticker: str, limit: int = 50) -> Dict[str, Any]:

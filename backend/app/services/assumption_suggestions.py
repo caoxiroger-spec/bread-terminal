@@ -3,16 +3,15 @@ from __future__ import annotations
 
 import re
 import threading
-import time
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import select, insert, update
+from sqlalchemy import insert, select, update
 
-from app.models.workbook import assumption_suggestions as suggestions
 from app.models.workbook import assumption_suggestion_runs as runs
-from app.services import workbook_workspace as workspace
+from app.models.workbook import assumption_suggestions as suggestions
 from app.services import guidance_extract, macro_rates
+from app.services import workbook_workspace as workspace
 
 LABELS = {
     "rf": r"^无风险利率",
@@ -67,7 +66,7 @@ def locate(source, key: str, writable: bool | None = None) -> dict:
 def locate_income(source, unit_scale: float | None = None) -> dict:
     """Base year = last non-formula numeric revenue column; FY+1 = first formula column."""
     sheet = workspace.role(source, "income")
-    header_rows = [cell for cell in source["cells"].values()
+    _header_rows = [cell for cell in source["cells"].values()
                    if cell["sheet"] == sheet and cell["column"] == 1 and re.search(r"^财年", str(cell.get("label") or cell.get("raw") or ""))]
     # Header row is the row whose A-column (or the cell itself) is 财年
     year_row = None
@@ -547,7 +546,7 @@ def _persist(ticker, produced, document, conflicts) -> list[dict]:
                         ))
             sid = str(uuid.uuid4())
             payload = {**payload, "suggestion_id": sid, "cell_key": cell_key}
-            result = connection.execute(insert(suggestions).values(
+            connection.execute(insert(suggestions).values(
                 suggestion_id=sid, ticker=ticker, producer=payload["producer"], cell_key=cell_key,
                 event_key=event_key, status=status, payload=payload, updated_at=now,
             ))

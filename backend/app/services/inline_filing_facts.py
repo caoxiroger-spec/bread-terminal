@@ -1,15 +1,17 @@
 """Standard consolidated facts from public inline-XBRL filings, without estimates."""
-from datetime import date
 import math
 import re
+from datetime import date
 from urllib.parse import urljoin
+
 import httpx
 from bs4 import BeautifulSoup
+
 from app.config import settings
 
 
 def parse_inline(raw, cik, url, filed, form, accession):
-    from app.services.filing_facts import TAGS, IFRS_TAGS
+    from app.services.filing_facts import IFRS_TAGS, TAGS
     soup = BeautifulSoup(raw, "html.parser")
     contexts, units = {}, {}
     for context in soup.find_all("xbrli:context"):

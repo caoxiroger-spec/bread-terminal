@@ -9,9 +9,9 @@ from app.dcf.engine import (
     intrinsic_per_share,
     run_dcf,
 )
-from app.dcf.wacc import compute_wacc, cost_of_equity
-from app.dcf.sensitivity import build_sensitivity_grid
 from app.dcf.scenarios import build_scenarios
+from app.dcf.sensitivity import build_sensitivity_grid
+from app.dcf.wacc import compute_wacc, cost_of_equity
 
 __all__ = [
     "compute_nopat",

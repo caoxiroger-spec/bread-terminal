@@ -2,10 +2,13 @@
 import math
 import re
 from copy import deepcopy
-from datetime import datetime, timezone
-from sqlalchemy import select, insert, update
+
+from sqlalchemy import insert, select, update
+
 from app.models.workbook import workbook_filing_sync as configs
-from app.services import workbook_workspace as workspace, filing_facts
+from app.services import filing_facts
+from app.services import workbook_workspace as workspace
+
 LABELS = {"流动资产合计(实际)": "流动资产合计", "资产总计(实际)": "资产总计", "流动负债合计(实际)": "流动负债合计",
           "负债合计(实际)": "负债合计", "股东权益(实际)": "股东权益合计", "短期投资(流动)": "短期投资",
           "固定资产(净值)": "固定资产净值", "无形资产(不含商誉)": "无形资产净值"}
@@ -45,7 +48,8 @@ def proposals(source, document, facts):
         match = re.fullmatch(r"FY(\d{2}|\d{4})", str(header), re.I)
         if not match:
             continue
-        year = int(match[1]); year = year + 2000 if year < 100 else year
+        year = int(match[1])
+        year = year + 2000 if year < 100 else year
         title = source["cells"].get(f"{cell['sheet']}!A1", {}).get("raw", "")
         unit = "USD" if "亿美元" in title else "CNY" if "亿元" in title else None
         if cell["label"] == "基本EPS" and unit:
@@ -54,7 +58,8 @@ def proposals(source, document, facts):
         candidates = [fact for fact in facts if fact["metric"] == label and fact["unit"] == unit
                       and int(fact["end"][:4]) == year and fact["period_type"] in {"annual", "instant"}]
         if len(endpoints.get(year, [])) != 1:
-            gaps.append({"cell": cell["key"], "reason": "财政年度终止日期不唯一或缺少年度收入事实"}); continue
+            gaps.append({"cell": cell["key"], "reason": "财政年度终止日期不唯一或缺少年度收入事实"})
+            continue
         candidates = [fact for fact in candidates if fact["end"] in endpoints[year]]
         if not candidates:
             continue

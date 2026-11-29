@@ -14,9 +14,8 @@ from app.dcf.scenarios import build_scenario_inputs
 from app.excel.audit import run_audit
 from app.excel.builder import build_workbook
 from app.excel.models import ExcelModel
-from app.schemas.dcf import DCFCalculateRequest, DCFAssumptionIn, SensitivityRequest
+from app.schemas.dcf import DCFAssumptionIn, DCFCalculateRequest, SensitivityRequest
 from app.services import dcf_defaults, dcf_service, stock_news_service
-
 
 _BASE_FIELDS = ("base_revenue", "base_ebit", "base_da", "base_capex", "base_nwc_change")
 _REQUEST_FIELDS = (*_BASE_FIELDS, "forecast_years", "currency", "model_type",

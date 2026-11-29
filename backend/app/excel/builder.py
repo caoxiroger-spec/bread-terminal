@@ -5,18 +5,17 @@
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
 import math
 import re
-from urllib.parse import urlsplit
+from datetime import datetime, timezone
 from typing import Any, Dict, List
+from urllib.parse import urlsplit
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment
-
-from app.dcf.engine import compute_enterprise_value
 from openpyxl.utils import get_column_letter
 
+from app.dcf.engine import compute_enterprise_value
 from app.excel.formats import (
     set_row_height,
     set_widths,

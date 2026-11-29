@@ -1,13 +1,19 @@
 from typing import Any
+
 from fastapi import APIRouter, HTTPException, Response
 from pydantic import BaseModel, Field
-from app.services import workbook_workspace as workspace, excel_model_service
-from app.services import workbook_monitor, comparable_companies
-from app.services import filing_facts, filing_sync
-from app.services import management_briefing
-from app.services import market_opinions
-from app.services import workbook_news_monitor
-from app.services import workbook_portfolio
+
+from app.services import (
+    comparable_companies,
+    filing_facts,
+    filing_sync,
+    management_briefing,
+    market_opinions,
+    workbook_monitor,
+    workbook_news_monitor,
+    workbook_portfolio,
+)
+from app.services import workbook_workspace as workspace
 
 router = APIRouter(prefix="/workbooks", tags=["workbooks"])
 

@@ -6,13 +6,13 @@ from app.tasks.celery_app import celery_app
 
 @celery_app.task(name="app.tasks.x_monitor.poll_all")
 def poll_all():
-    """每 1 分钟轮询 X。当前未配置时返回 Not Configured。"""
+    """Placeholder. Not on beat_schedule; does not call X or paid models."""
     return {"status": "not_configured", "message": "X Provider Not Configured"}
 
 
 @celery_app.task(name="app.tasks.x_monitor.ai_analyze_all")
 def ai_analyze_all():
-    """每小时 AI 重新分析 X。"""
+    """Placeholder. Not on beat_schedule; does not call paid models."""
     return {"status": "not_configured", "message": "X Provider Not Configured"}
 
 

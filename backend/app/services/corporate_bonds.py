@@ -13,12 +13,11 @@ import re
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
-from pathlib import Path
-
-from app.config import settings
 from urllib.parse import quote
 
 import httpx
+
+from app.config import settings
 
 CACHE_PATH = settings.resolved_data_dir() / "corporate_bonds.json"
 TTL = 300
@@ -621,6 +620,7 @@ def default_profile(ticker):
 def watchlist_entries():
     try:
         from sqlalchemy import select
+
         from app.database.session import SessionLocal
         from app.models import Company, User, Watchlist
         with SessionLocal() as db:

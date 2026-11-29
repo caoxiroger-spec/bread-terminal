@@ -16,9 +16,9 @@ from sqlalchemy.orm import Session
 from app.models import Alert, Company, User
 from app.models.workbook import alert_events as events
 from app.services import company_service
-from app.services.market_quote import quote_error
 from app.services import workbook_workspace as workspace
-from app.services.user_service import DEFAULT_EMAIL, get_or_create_demo_user
+from app.services.market_quote import quote_error
+from app.services.user_service import get_or_create_demo_user
 
 log = logging.getLogger(__name__)
 

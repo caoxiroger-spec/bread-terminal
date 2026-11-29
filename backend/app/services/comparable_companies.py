@@ -1,9 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
 from statistics import median
-from app.services import company_service, cache
-from app.services import public_estimates, workbook_workspace as workspace
-from sqlalchemy import select, insert, update, delete
+
+from sqlalchemy import delete, insert, select, update
+
 from app.models.workbook import workbook_peer_groups as selections
+from app.services import cache, company_service, public_estimates
+from app.services import workbook_workspace as workspace
 
 GROUPS = [
     ("半导体设计与 AI 算力", ["NVDA", "AMD", "AVGO", "MRVL", "ARM", "QCOM"]),

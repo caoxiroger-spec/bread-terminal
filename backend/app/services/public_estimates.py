@@ -1,7 +1,9 @@
 """Parse only publicly visible forecast tables, never gated/embedded Pro data."""
 import re
 from datetime import datetime, timezone
+
 from bs4 import BeautifulSoup
+
 from app.services.management_briefing import fetch_public
 
 
@@ -30,11 +32,14 @@ def parse(raw, url):
         elif header[0] in {"Revenue", "Revenue Growth", "EPS", "EPS Growth"}:
             collection = revenue if header[0].startswith("Revenue") else earnings
             for row in rows[1:]:
-                if not row: continue
+                if not row:
+                    continue
                 key = {"High": "high", "Low": "low", "Avg": "avg"}.get(row[0])
-                if not key: continue
+                if not key:
+                    continue
                 if "Growth" in header[0]:
-                    if key != "avg": continue
+                    if key != "avg":
+                        continue
                     key = "growth"
                 for period, value in zip(header[1:], row[1:]):
                     numeric = number(value)
@@ -42,7 +47,8 @@ def parse(raw, url):
                         collection.setdefault(period, {"period": period})[key] = numeric
         elif header[0] == "Fiscal Year":
             for row in rows[1:]:
-                if not row: continue
+                if not row:
+                    continue
                 for period, value in zip(header[1:], row[1:]):
                     financial.setdefault(period.replace("FY ", ""), {})[row[0]] = value
     conditions = []

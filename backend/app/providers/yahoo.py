@@ -6,9 +6,9 @@
 """
 from __future__ import annotations
 
+import math
 from datetime import datetime, timezone
 from typing import Any, Dict, List
-import math
 
 from app.providers.base import (
     CompanyProfileProvider,
@@ -142,7 +142,6 @@ class YahooMarketProvider(MarketDataProvider):
                     if revenue_row is None and "Revenue" in inc.index:
                         revenue_row = inc.loc["Revenue"]
                     if revenue_row is not None and len(revenue_row) > 0:
-                        latest_col = revenue_row.index[-1]
                         latest_rev = _f(revenue_row.iloc[-1])
                         if latest_rev:
                             last["revenue_actual"] = latest_rev

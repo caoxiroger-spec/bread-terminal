@@ -14,7 +14,8 @@ from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill
 from openpyxl.utils import get_column_letter
 
-from app.services import excel_model_service, workbook_workspace as workspace
+from app.services import excel_model_service
+from app.services import workbook_workspace as workspace
 
 CASES = ("bear", "base", "bull")
 RATING_RULES = ((0.15, "低估"), (-0.10, "合理"), (None, "高估"))

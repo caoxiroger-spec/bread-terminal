@@ -16,17 +16,16 @@ from __future__ import annotations
 import json
 import os
 import time
+import urllib.error
 import urllib.parse
-from app.utils import safe_xml
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone
+from datetime import datetime
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable, Dict, List, Optional
 
-import urllib.request
-import urllib.error
-
-from app.providers.base import XProvider, ProviderUnavailableError
+from app.providers.base import ProviderUnavailableError, XProvider
+from app.utils import safe_xml
 
 _UA = "dcf-terminal/1.0 (research terminal; contact: research)"
 # 雪球对非浏览器 UA 会直接拒绝,使用常规浏览器 UA
@@ -160,7 +159,6 @@ class SocialAggregateProvider(XProvider):
         with ThreadPoolExecutor(max_workers=max(len(jobs), 1)) as ex:
             futures = {ex.submit(fn, ticker): name for name, fn in jobs.items()}
             for fut in as_completed(futures):
-                name = futures[fut]
                 try:
                     posts.extend(fut.result())
                 except Exception:

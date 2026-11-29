@@ -8,6 +8,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from app.config import settings
 from app.providers.base import ProviderError
 from app.providers.registry import (
     get_company_profile_provider,
@@ -16,7 +17,6 @@ from app.providers.registry import (
     get_market_data_provider,
 )
 from app.services import cache
-from app.config import settings
 
 
 def normalize_ticker(ticker: str) -> str:
@@ -32,14 +32,14 @@ def search(query: str) -> List[Dict[str, Any]]:
     if primary.name != "mock":
         providers.append(MockProfileProvider())
 
-    last_error: Optional[str] = None
+    _last_error: Optional[str] = None
     for provider in providers:
         try:
             results = provider.search(query)
             if isinstance(results, list) and results:
                 return results
         except ProviderError as e:
-            last_error = e.message
+            _last_error = e.message
             continue
     # 保持返回类型一致性,由调用方处理
     return []
@@ -98,7 +98,7 @@ def get_market(ticker: str, force_refresh: bool = False) -> Dict[str, Any]:
     cache_key = f"market:{ticker.upper()}"
 
     def _fetch() -> Dict[str, Any]:
-        last_error: Optional[str] = None
+        _last_error: Optional[str] = None
         snap: Optional[Dict[str, Any]] = None
         for provider in _market_providers():
             try:
@@ -127,7 +127,8 @@ def get_market(ticker: str, force_refresh: bool = False) -> Dict[str, Any]:
 def get_financials(ticker: str, force_refresh: bool = False) -> Dict[str, Any]:
     from copy import deepcopy
     from math import isfinite
-    from app.services.excel_financials_service import load_financials, has_financial_values
+
+    from app.services.excel_financials_service import has_financial_values, load_financials
 
     # Check the workbook's mtime before the provider TTL cache on every request.
     workbook = load_financials(ticker, force_refresh=force_refresh)
@@ -222,7 +223,7 @@ def get_earnings(ticker: str, force_refresh: bool = False) -> Dict[str, Any]:
     cache_key = f"earnings:{ticker.upper()}"
 
     def _fetch() -> Dict[str, Any]:
-        last_error: Optional[str] = None
+        _last_error: Optional[str] = None
         out: Optional[Dict[str, Any]] = None
         try:
             from app.providers.yahoo import YahooMarketProvider

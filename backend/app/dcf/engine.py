@@ -293,7 +293,7 @@ def run_dcf(inputs: DCFInputs) -> DCFOutput:
     ips = intrinsic_per_share(equity, inputs.diluted_shares)
 
     # 关键指标
-    last_revenue = revenue_series[-1] if revenue_series else inputs.base_revenue
+    _last_revenue = revenue_series[-1] if revenue_series else inputs.base_revenue
     ev_ebitda = None
     base_ebitda = inputs.base_ebit + inputs.base_da
     if base_ebitda and inputs.model_type == "OPERATING":

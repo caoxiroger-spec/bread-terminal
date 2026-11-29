@@ -1,7 +1,8 @@
 """Forward P/E from management EPS, derived guidance, consensus, or the workbook base case."""
 from __future__ import annotations
 
-from app.services import guidance_extract, workbook_workspace as workspace
+from app.services import guidance_extract
+from app.services import workbook_workspace as workspace
 from app.services.assumption_suggestions import catalog_info, locate_income
 from app.services.market_quote import quote_error
 
@@ -40,7 +41,7 @@ def _numeric(cell):
 def _shares(source) -> dict:
     """Diluted shares if labeled; otherwise a gap."""
     import re
-    sheet = workspace.role(source, "assumptions") or workspace.role(source, "summary")
+    _sheet = workspace.role(source, "assumptions") or workspace.role(source, "summary")
     for cell in source["cells"].values():
         if cell["column"] != 2:
             continue
@@ -68,7 +69,7 @@ def _currency_mismatch(eps_currency, price_currency, info) -> str | None:
     unit = str(info.get("share_unit") or info.get("quote_unit") or "")
     if unit and "ADS" in unit.upper() and "share" in unit.lower():
         return "不适用：ADS 与普通股口径不一致"
-    name = str(info.get("company_name") or "")
+    _name = str(info.get("company_name") or "")
     if info.get("ads_mismatch"):
         return "不适用：ADS 与普通股口径不一致"
     return None

@@ -11,7 +11,6 @@ from __future__ import annotations
 from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 from openpyxl.utils import get_column_letter
 
-
 # ---- 字体颜色 ----
 COLOR_INPUT = "0000FF"        # 蓝色:Hardcoded Input
 COLOR_FORMULA = "000000"      # 黑色:Formula

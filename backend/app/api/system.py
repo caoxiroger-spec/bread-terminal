@@ -2,13 +2,9 @@
 from __future__ import annotations
 
 from fastapi import APIRouter
-from pathlib import Path
 
 from app.config import settings
-from app.services import ai_service
-from app.services import alert_service
-from app.services import workbook_monitor
-from app.services import workbook_news_monitor
+from app.services import ai_service, alert_service, workbook_monitor, workbook_news_monitor
 
 router = APIRouter(prefix="/system", tags=["system"])
 

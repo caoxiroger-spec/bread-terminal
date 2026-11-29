@@ -4,7 +4,7 @@
 """
 from __future__ import annotations
 
-from typing import Dict, List, Type
+from typing import Dict, Type
 
 from app.config import settings
 from app.providers.base import (
@@ -25,18 +25,23 @@ _X_PROVIDERS: Dict[str, Type[XProvider]] = {}
 
 
 def _load_implementations():
-    from app.providers.mock import MockProfileProvider, MockFinancialProvider, MockMarketProvider, MockEstimateProvider
-    from app.providers.tencent import TencentMarketProvider, TencentProfileProvider
-    from app.providers.yahoo import (
-        YahooMarketProvider,
-        YahooFinancialProvider,
-        YahooProfileProvider,
-        YahooEstimateProvider,
-    )
     from app.providers.eastmoney import EastMoneyMarketProvider
-    from app.providers.x import MockXProvider, TwitterAPIProvider
+    from app.providers.mock import (
+        MockEstimateProvider,
+        MockFinancialProvider,
+        MockMarketProvider,
+        MockProfileProvider,
+    )
     from app.providers.newsapi_x import NewsApiXProvider
     from app.providers.social import SocialAggregateProvider
+    from app.providers.tencent import TencentMarketProvider, TencentProfileProvider
+    from app.providers.x import MockXProvider, TwitterAPIProvider
+    from app.providers.yahoo import (
+        YahooEstimateProvider,
+        YahooFinancialProvider,
+        YahooMarketProvider,
+        YahooProfileProvider,
+    )
 
     _PROFILE_PROVIDERS.setdefault("mock", MockProfileProvider)
     _PROFILE_PROVIDERS.setdefault("yahoo", YahooProfileProvider)

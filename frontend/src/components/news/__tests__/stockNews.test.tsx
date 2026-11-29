@@ -3,9 +3,7 @@ import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@te
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import api from "@/services/api";
 import { useStockNews } from "@/hooks/useStockNews";
-import XInsightsPanel from "@/components/dashboard/XInsightsPanel";
 import Sidebar from "@/components/layout/Sidebar";
-import LegacyXPage from "@/app/company/[ticker]/x/page";
 import NewsEventsPanel from "../NewsEventsPanel";
 import NewsReviewPanel from "../NewsReviewPanel";
 import StockNewsPage from "../StockNewsPage";
@@ -53,7 +51,7 @@ function response(ticker: string, articles = [article()], overrides: Partial<Sto
 }
 
 function Panels({ ticker }: { ticker: string }) {
-  return <><XInsightsPanel ticker={ticker} /><NewsReviewPanel ticker={ticker} /><NewsEventsPanel ticker={ticker} /></>;
+  return <><NewsReviewPanel ticker={ticker} /><NewsEventsPanel ticker={ticker} /></>;
 }
 
 beforeEach(() => {
@@ -80,7 +78,7 @@ describe("shared stock news requests", () => {
     expect(companyPath("BRK-B", "dcf")).toBe("/company/BRK.B/dcf");
   });
 
-  it("deduplicates three real panels, including StrictMode effect replay", async () => {
+  it("deduplicates two real panels, including StrictMode effect replay", async () => {
     const ticker = symbol();
     const pending = deferred<StockNewsResponse>();
     get.mockReturnValue(pending.promise);
@@ -88,7 +86,7 @@ describe("shared stock news requests", () => {
     expect(get).toHaveBeenCalledTimes(1);
     expect(get).toHaveBeenCalledWith(`/company/${ticker}/news?refresh=false&days=7&limit=30`);
     await act(async () => pending.resolve(response(ticker)));
-    expect(screen.getAllByText("查看股票新闻（1 条）")).toHaveLength(3);
+    expect(screen.getAllByText("查看股票新闻（1 条）")).toHaveLength(2);
     expect(screen.getByRole("link", { name: "前往 DCF 人工核对" })).toHaveAttribute("href", `/company/${ticker}/dcf`);
     expect(screen.queryByRole("button", { name: /Apply|应用/ })).not.toBeInTheDocument();
   });
@@ -146,12 +144,12 @@ describe("shared stock news requests", () => {
     render(<Panels ticker={ticker} />);
     await screen.findByText("前往 DCF 人工核对");
     fireEvent.click(screen.getAllByRole("button", { name: "刷新新闻" })[0]);
-    expect(screen.getAllByRole("button", { name: "正在刷新新闻" })).toHaveLength(3);
+    expect(screen.getAllByRole("button", { name: "正在刷新新闻" })).toHaveLength(2);
     screen.getAllByRole("button", { name: "正在刷新新闻" }).forEach((button) => expect(button).toBeDisabled());
     expect(screen.getAllByText("季度业绩发布")).toHaveLength(2);
     await act(async () => refresh.reject(new Error("新闻源暂时不可用")));
-    expect(screen.getAllByRole("alert")).toHaveLength(3);
-    expect(screen.getAllByText(/更新失败，保留上次结果/)).toHaveLength(3);
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+    expect(screen.getAllByText(/更新失败，保留上次结果/)).toHaveLength(2);
     get.mockResolvedValueOnce(response(ticker, [article({ title: "恢复后的新闻" })]));
     fireEvent.click(screen.getAllByRole("button", { name: "刷新新闻" })[1]);
     await waitFor(() => expect(screen.queryByRole("alert")).not.toBeInTheDocument());
@@ -306,12 +304,6 @@ describe("news workspace interactions", () => {
 });
 
 describe("news navigation", () => {
-  it("redirects the legacy X route to stock news", () => {
-    LegacyXPage({ params: { ticker: "brk.b" } });
-    expect(navigation.redirect).toHaveBeenCalledWith("/company/BRK.B/news");
-    expect(get).not.toHaveBeenCalled();
-  });
-
   it("merges news and forecast into the selected workbook workspace", () => {
     navigation.pathname = "/company/BRK%2EB/news";
     render(<Sidebar />);

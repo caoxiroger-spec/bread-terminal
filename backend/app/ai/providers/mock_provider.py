@@ -9,7 +9,6 @@ import json
 from typing import Dict, List, Optional
 
 from app.ai.base import LLMProvider, LLMResponse
-from app.config import settings
 
 
 class MockLLMProvider(LLMProvider):

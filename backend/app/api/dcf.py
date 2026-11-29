@@ -3,20 +3,20 @@ from __future__ import annotations
 
 from fastapi import APIRouter, HTTPException
 
+from app.config import settings
 from app.schemas.dcf import (
-    DCFCalculateRequest,
-    DCFResultOut,
-    SensitivityRequest,
-    SensitivityResult,
     CrossCheckRequest,
     CrossCheckResult,
+    DCFCalculateRequest,
+    DCFResultOut,
     ScenarioMatrixRequest,
     ScenarioMatrixResult,
+    SensitivityRequest,
+    SensitivityResult,
 )
 from app.services import company_service, dcf_service
 from app.services.dcf_defaults import build_default_assumptions
 from app.services.excel_model_service import list_models, load_model
-from app.config import settings
 
 router = APIRouter(prefix="/dcf", tags=["dcf"])
 

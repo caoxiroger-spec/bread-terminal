@@ -5,10 +5,9 @@
 """
 from __future__ import annotations
 
-import time
 import hashlib
+import time
 import urllib.parse
-from app.utils import safe_xml
 from typing import Any, Dict, List, Optional
 
 import httpx
@@ -16,7 +15,8 @@ from fastapi import APIRouter, Query
 
 from app.config import settings
 from app.services import cache
-from app.services.stock_news_service import plain_text, _date
+from app.services.stock_news_service import _date, plain_text
+from app.utils import safe_xml
 
 router = APIRouter(prefix="/news", tags=["news"])
 

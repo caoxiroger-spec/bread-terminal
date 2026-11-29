@@ -4,7 +4,10 @@ from __future__ import annotations
 import re
 from copy import deepcopy
 from datetime import date, datetime, timezone
-from app.services import workbook_workspace as workspace, assumption_suggestions as suggestions, macro_rates
+
+from app.services import assumption_suggestions as suggestions
+from app.services import macro_rates
+from app.services import workbook_workspace as workspace
 
 PATTERN = re.compile(r"无风险|股权风险|ERP|Beta|β|WACC|股权成本|债务成本|债务权重|股权权重|所得税率|有效税率|有息负债市值|股权市值|永续|终值增长|资本结构|折现率|贴现率", re.I)
 

@@ -6,7 +6,7 @@ Bull 更激进(增长高、利润率高、WACC 低、g 高)。三模型独立计
 from __future__ import annotations
 
 from dataclasses import replace
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 from app.dcf.engine import DCFInputs, run_dcf
 

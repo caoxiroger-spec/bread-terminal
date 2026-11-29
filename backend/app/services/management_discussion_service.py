@@ -5,15 +5,15 @@ import html
 import logging
 import time
 import urllib.parse
-from app.utils import safe_xml
-from datetime import datetime, timezone
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
 from typing import Any, Dict, List
 
 import httpx
 
 from app.config import settings
 from app.services import guidance_service
+from app.utils import safe_xml
 
 log = logging.getLogger(__name__)
 

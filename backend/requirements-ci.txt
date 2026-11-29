@@ -2,3 +2,6 @@
 
 # Block accidental network access in the isolated regression suite.
 pytest-socket==0.7.0
+
+# Lint gate used by CI (`ruff check app`).
+ruff==0.17.6

@@ -12,7 +12,7 @@ from typing import Any, Dict, List, Optional
 
 import httpx
 
-from app.providers.base import XProvider, ProviderUnavailableError
+from app.providers.base import ProviderUnavailableError, XProvider
 
 
 def _ts_offset_minutes(minutes: int) -> int:

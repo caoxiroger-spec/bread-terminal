@@ -12,20 +12,19 @@ from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
 from weakref import WeakKeyDictionary
-from zipfile import ZipFile, ZIP_DEFLATED
 from xml.etree import ElementTree as ET
-
-from app.utils import safe_xml
+from zipfile import ZIP_DEFLATED, ZipFile
 
 from openpyxl import load_workbook
-from sqlalchemy import select, update, insert
+from sqlalchemy import insert, select, update
 
+from app.config import settings
 from app.database.base import Base
 from app.database.session import engine
 from app.models import workbook as workbook_models
-from app.config import settings
 from app.services import excel_model_service
 from app.services.workbook_ratios import calculate_ratios
+from app.utils import safe_xml
 
 CASES = ("bear", "base", "bull")
 CALCULATION_CACHE_LIMIT = 64
@@ -323,7 +322,9 @@ def export_original(ticker, case, revision, allow_incomplete=False):
     edits = document["cases"][case]
     namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     ns = {"s": namespace}
-    q = lambda name: f"{{{namespace}}}{name}"
+
+    def q(name):
+        return f"{{{namespace}}}{name}"
     output = io.BytesIO()
     # Patch the original ZIP parts only; keep styles, drawings, links and formulas.
     with ZipFile(io.BytesIO(source["bytes"])) as original, ZipFile(output, "w", ZIP_DEFLATED) as target:
@@ -373,7 +374,10 @@ def export_original(ticker, case, revision, allow_incomplete=False):
                         cell = row.find(f"s:c[@r='{address}']", ns)
                         if cell is None:
                             cell = ET.Element(q("c"), {"r": address})
-                            from openpyxl.utils.cell import coordinate_from_string, column_index_from_string
+                            from openpyxl.utils.cell import (
+                                column_index_from_string,
+                                coordinate_from_string,
+                            )
                             index = next((i for i, child in enumerate(row) if child.tag == q("c") and column_index_from_string(coordinate_from_string(child.get("r"))[0]) > 3), len(row))
                             row.insert(index, cell)
                         for child in list(cell):
@@ -405,7 +409,10 @@ def create_from_template(ticker, template_ticker, company_name):
         raise ValueError("请选择原始股票池中的完整模型作为模板")
     catalog = next(row for row in list_models() if row["ticker"] == template_ticker)
     namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
-    ns = {"s": namespace}; q = lambda name: f"{{{namespace}}}{name}"
+    ns = {"s": namespace}
+
+    def q(name):
+        return f"{{{namespace}}}{name}"
     required = [cell["key"] for cell in source["cells"].values() if cell["editable"] and not cell["formula"]]
     output = io.BytesIO()
     with ZipFile(io.BytesIO(source["bytes"])) as original, ZipFile(output, "w", ZIP_DEFLATED) as target:
@@ -427,17 +434,23 @@ def create_from_template(ticker, template_ticker, company_name):
                 sheet = sheets[info.filename]
                 root = safe_xml.fromstring_workbook(content)
                 for cell in root.findall(".//s:sheetData/s:row/s:c", ns):
-                    address = cell.attrib["r"]; key = f"{sheet}!{address}"
+                    address = cell.attrib["r"]
+                    key = f"{sheet}!{address}"
                     if cell.find(q("f")) is not None:
                         for child in list(cell):
-                            if child.tag == q("v"): cell.remove(child)
+                            if child.tag == q("v"):
+                                cell.remove(child)
                         continue
                     if key in required:
-                        for child in list(cell): cell.remove(child)
-                        cell.set("t", "inlineStr"); ET.SubElement(ET.SubElement(cell, q("is")), q("t")).text = ""
+                        for child in list(cell):
+                            cell.remove(child)
+                        cell.set("t", "inlineStr")
+                        ET.SubElement(ET.SubElement(cell, q("is")), q("t")).text = ""
                     elif sheet == role(source, "assumptions") and address.startswith(("C", "D")):
-                        for child in list(cell): cell.remove(child)
-                        cell.set("t", "inlineStr"); ET.SubElement(ET.SubElement(cell, q("is")), q("t")).text = "新公司假设，待核验"
+                        for child in list(cell):
+                            cell.remove(child)
+                        cell.set("t", "inlineStr")
+                        ET.SubElement(ET.SubElement(cell, q("is")), q("t")).text = "新公司假设，待核验"
                     else:
                         for text_node in cell.findall(".//s:t", ns):
                             text_node.text = (text_node.text or "").replace(old_name, company_name).replace(template_ticker, ticker)

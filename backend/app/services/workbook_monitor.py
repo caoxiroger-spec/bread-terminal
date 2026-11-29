@@ -1,16 +1,21 @@
 """App-owned price monitoring of the saved workbook cases, never UI drafts."""
+import logging
 import os
 import threading
 import time
-import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from sqlalchemy import select, insert, update
+
 from fastapi.encoders import jsonable_encoder
-from app.models.workbook import workbook_price_events as events, workbook_price_states as states
-from app.services import workbook_workspace as workspace, company_service, excel_model_service
-from app.services.market_quote import quote_error as validate_quote
+from sqlalchemy import insert, select, update
+
+from app.models.workbook import workbook_price_events as events
+from app.models.workbook import workbook_price_states as states
+from app.services import company_service
 from app.services import fx as fx_service
+from app.services import workbook_workspace as workspace
+from app.services.market_quote import quote_error as validate_quote
+
 _stop = threading.Event()
 _thread = None
 _research_thread = None

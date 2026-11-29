@@ -25,6 +25,7 @@ import redis
 
 from app.config import settings
 
+
 def _cache_directory() -> str:
     return str(settings.cache_dir())
 

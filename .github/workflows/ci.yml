@@ -85,6 +85,8 @@ jobs:
             backend/requirements-ci.txt
       - name: Install backend and CI dependencies
         run: python -m pip install -r requirements-ci.txt
+      - name: Ruff lint (app)
+        run: ruff check app
       - name: Run isolated regressions
         run: >-
           python -m pytest -p tests.ci_environment

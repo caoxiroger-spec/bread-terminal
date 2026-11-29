@@ -6,14 +6,14 @@ from app.tasks.celery_app import celery_app
 
 @celery_app.task(name="app.tasks.dcf.recalc_all")
 def recalc_all():
-    """每天重新计算 watchlist 公司 DCF。"""
-    return {"status": "ok", "note": "P1: will recalc DCF for watchlist companies"}
+    """Placeholder. Not on beat_schedule until a safe recalc exists."""
+    return {"status": "idle", "note": "P1: will recalc DCF for watchlist companies"}
 
 
 @celery_app.task(name="app.tasks.dcf.recalc_one")
 def recalc_one(ticker: str):
-    from app.services import company_service, dcf_service
     from app.schemas.dcf import DCFCalculateRequest
+    from app.services import company_service, dcf_service
     market = company_service.get_market(ticker)
     price = market.get("price")
     # 占位:P1 阶段读取已存假设

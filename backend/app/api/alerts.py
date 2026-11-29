@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import math
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
-from app.models import Alert, Company, User
+from app.models import Alert, Company
 from app.services import alert_service
 from app.services.user_service import get_or_create_company, get_or_create_demo_user
 

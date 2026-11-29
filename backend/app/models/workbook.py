@@ -6,9 +6,9 @@ and were invisible to Base.metadata.create_all / Alembic.
 from __future__ import annotations
 
 from sqlalchemy import (
+    JSON,
     Column,
     Integer,
-    JSON,
     String,
     Table,
     UniqueConstraint,

@@ -1,16 +1,18 @@
 """Verified official article discovery and source-grounded management briefings."""
 import hashlib
 import io
-from html import escape
 import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
+from html import escape
 from urllib.parse import urljoin, urlsplit
+
 import httpx
 from bs4 import BeautifulSoup
+
 from app.config import settings
+from app.services import cache, guidance_service
 from app.services.reported_facts import extract_reported_facts
-from app.services import cache, guidance_service, management_discussion_service
 
 NEWSROOMS = {
     "NVDA": "https://nvidianews.nvidia.com/helper-search-news?ct=releases&page=1&q=financial+results",
@@ -32,7 +34,8 @@ def fetch_public(url, hosts):
         user_agent = settings.sec_user_agent if parts.hostname == "www.sec.gov" else "Bread-terminal/1.0"
         with httpx.stream("GET", url, headers={"User-Agent": user_agent, "Accept": "text/html, application/pdf"}, timeout=httpx.Timeout(12, connect=4)) as response:
             if response.status_code in {301, 302, 303, 307, 308}:
-                url = urljoin(url, response.headers.get("location", "")); continue
+                url = urljoin(url, response.headers.get("location", ""))
+                continue
             response.raise_for_status()
             if not any(kind in response.headers.get("content-type", "") for kind in ("html", "pdf")):
                 raise ValueError("该来源不是可读取的网页或 PDF 正文")
@@ -48,7 +51,8 @@ def fetch_public(url, hosts):
 
 def summarize_html(raw, url, title_hint=None, filed=None):
     soup = BeautifulSoup(raw, "html.parser")
-    clean = lambda node: " ".join(node.get_text(" ", strip=True).split())
+    def clean(node):
+        return " ".join(node.get_text(" ", strip=True).split())
     title_node = next((node for node in soup.select("h1, h2, h3") if RELEVANT.search(clean(node)) and len(clean(node)) > 25), None) or soup.find("title")
     title = clean(title_node) if title_node else ""
     headline = next((node for node in soup.select("b,strong,span,p,div,font,td,center") if not node.find(["h1", "h2", "h3", "p", "div", "table"]) and 30 <= len(clean(node)) <= 180 and re.search(r"\b(?:announces|reports)\b.{0,130}(?:results|earnings|EPS)", clean(node), re.I)), None)
@@ -80,18 +84,25 @@ def summarize_html(raw, url, title_hint=None, filed=None):
     date = None
     for node in soup.select('meta[property="article:published_time"], meta[name="date"], time[datetime]'):
         value = node.get("content") or node.get("datetime")
-        try: date = datetime.fromisoformat(value.replace("Z", "+00:00")).date().isoformat(); break
-        except (ValueError, TypeError): pass
+        try:
+            date = datetime.fromisoformat(value.replace("Z", "+00:00")).date().isoformat()
+            break
+        except (ValueError, TypeError):
+            pass
     if not date:
         match = re.search(r"\b(\d{1,2})[ -]([A-Za-z]{3})[ -](20\d{2})\b", date_text)
         if match:
-            try: date = datetime.strptime(" ".join(match.groups()), "%d %b %Y").date().isoformat()
-            except ValueError: pass
+            try:
+                date = datetime.strptime(" ".join(match.groups()), "%d %b %Y").date().isoformat()
+            except ValueError:
+                pass
     if not date:
         match = re.search(r"\b(January|February|March|April|May|June|July|August|September|October|November|December)\s+\d{1,2},?\s+20\d{2}\b", date_text, re.I)
         if match:
-            try: date = datetime.strptime(match[0].replace(",", ""), "%B %d %Y").date().isoformat()
-            except ValueError: pass
+            try:
+                date = datetime.strptime(match[0].replace(",", ""), "%B %d %Y").date().isoformat()
+            except ValueError:
+                pass
     date_basis = "SEC 提交日期" if filed else "原文发布日期"
     if filed:
         date = filed
@@ -275,7 +286,8 @@ def sec_briefings(ticker):
 
 def get_briefing(ticker, refresh=False):
     key = f"management-briefing:v8:{ticker}"
-    if refresh: cache.delete(key)
+    if refresh:
+        cache.delete(key)
     def load():
         resources = guidance_service._IR_RESOURCES.get(ticker, {})
         primary = NEWSROOMS.get(ticker)
@@ -290,20 +302,27 @@ def get_briefing(ticker, refresh=False):
         with ThreadPoolExecutor(max_workers=3) as executor:
             futures = [(root, executor.submit(discover, root)) for root in roots]
             for root, future in futures:
-                try: candidates.extend(future.result())
-                except Exception as exc: failures.append({"url": root, "error": str(exc)[:160]})
+                try:
+                    candidates.extend(future.result())
+                except Exception as exc:
+                    failures.append({"url": root, "error": str(exc)[:160]})
         candidates = list({row[0]: row for row in candidates}.values())[:10]
         def article(candidate):
             url, hosts, label = candidate
             try:
                 final, raw = fetch_public(url, hosts)
                 result = summarize_document(raw, final, label)
-                if result: return result
-            except Exception: pass
+                if result:
+                    return result
+            except Exception:
+                pass
             return None
         with ThreadPoolExecutor(max_workers=4) as executor:
             articles = [row for row in executor.map(article, candidates) if row]
-        substantive = lambda row: row["kind"] != "event_notice" and any(not point.startswith("原文涉及：") for point in row["key_points"])
+        def substantive(row):
+            return row["kind"] != "event_notice" and any(
+                not point.startswith("原文涉及：") for point in row["key_points"]
+            )
         if not any(substantive(row) for row in articles):
             sec_articles, sec_failures = sec_briefings(ticker)
             if any(substantive(row) for row in sec_articles):

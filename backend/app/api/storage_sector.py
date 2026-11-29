@@ -1,8 +1,8 @@
 """Local memory industry read model and nonblocking refresh trigger."""
 from fastapi import APIRouter, Request
 
-from app.services import storage_sector
 from app.security import reject_untrusted_origin
+from app.services import storage_sector
 
 router = APIRouter(prefix="/storage-sector", tags=["storage-sector"])
 

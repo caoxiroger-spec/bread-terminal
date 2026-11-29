@@ -4,11 +4,11 @@ from __future__ import annotations
 import re
 import threading
 from datetime import date, datetime, timezone
-from app.utils import safe_xml
 
 import httpx
 
 from app.services import cache as rate_cache
+from app.utils import safe_xml
 
 USER_AGENT = "Bread-terminal/1.0 (research; local terminal)"
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
