@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 
@@ -58,7 +58,7 @@ class SourceMeta:
     provider: str
     source_type: str  # price / financial / profile / estimate / x ...
     url: Optional[str] = None
-    retrieved_at: datetime = field(default_factory=datetime.utcnow)
+    retrieved_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     period: Optional[str] = None
     currency: Optional[str] = None
     unit: Optional[str] = None

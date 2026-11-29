@@ -30,6 +30,7 @@ LOCK = threading.RLock()
 MIN_INTERVAL = 90  # coalesces double-clicks/manual refresh; never queues concurrent runs
 _state: dict | None = None
 _running = False
+_stop = threading.Event()
 
 UNIVERSE = [
     ('设备材料', 'AMAT', '应用材料'), ('设备材料', 'LRCX', '泛林'),
@@ -404,12 +405,20 @@ def merge_source(old, source, result=None, error=None, attempted=None):
     return row
 
 
+def stop():
+    _stop.set()
+
+
 def refresh_worker():
     global _state,_running
     try:
+        if _stop.is_set():
+            return
         with LOCK:
             state=copy.deepcopy(load())
         successful=0
+        if _stop.is_set():
+            return
         with ThreadPoolExecutor(max_workers=5,thread_name_prefix='memory-source') as pool:
             futures={pool.submit(collect,source):source for source in sources()}
             for future in as_completed(futures):
@@ -425,7 +434,7 @@ def refresh_worker():
                 with LOCK:
                     _state=copy.deepcopy(state)
         retried={src['id'] for src in sources() if state['sources'].get(src['id'],{}).get('status','').startswith('失败')}
-        if retried:
+        if retried and not _stop.is_set():
             with ThreadPoolExecutor(max_workers=3, thread_name_prefix='memory-retry') as pool:
                 futures={pool.submit(collect,source):source for source in sources() if source['id'] in retried}
                 for future in as_completed(futures):
@@ -464,6 +473,7 @@ def refresh_worker():
 
 def request_refresh(reason='manual'):
     global _running
+    _stop.clear()
     with LOCK:
         state=load()
         if _running:

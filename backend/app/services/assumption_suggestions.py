@@ -7,8 +7,10 @@ import time
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Column, Integer, JSON, String, Table, select, insert, update
+from sqlalchemy import select, insert, update
 
+from app.models.workbook import assumption_suggestions as suggestions
+from app.models.workbook import assumption_suggestion_runs as runs
 from app.services import workbook_workspace as workspace
 from app.services import guidance_extract, macro_rates
 
@@ -25,29 +27,6 @@ WRITABLE = {"rf", "kd", "growth_fy1", "gross_margin", "tax_rate"}
 DISPLAY_ONLY = {"wacc", "debt_weight"}
 MACRO_TTL = 3600
 GUIDANCE_TTL = 6 * 3600
-
-suggestions = Table(
-    "assumption_suggestions",
-    workspace.metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("suggestion_id", String(64), nullable=False, unique=True),
-    Column("ticker", String(24), nullable=False),
-    Column("producer", String(64), nullable=False),
-    Column("cell_key", String(80)),
-    Column("event_key", String(240), nullable=False),
-    Column("status", String(24), nullable=False),
-    Column("payload", JSON, nullable=False),
-    Column("updated_at", String(40), nullable=False),
-)
-runs = Table(
-    "assumption_suggestion_runs",
-    workspace.metadata,
-    Column("id", Integer, primary_key=True, autoincrement=True),
-    Column("ticker", String(24), nullable=False),
-    Column("started_at", String(40), nullable=False),
-    Column("finished_at", String(40)),
-    Column("payload", JSON),
-)
 
 _busy = set()
 _busy_lock = threading.Lock()

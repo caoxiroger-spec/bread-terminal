@@ -6,6 +6,7 @@
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Any, Dict, List
 import math
 
@@ -22,6 +23,22 @@ try:  # 可选依赖,未安装时降级
     import yfinance as yf
 except Exception:  # pragma: no cover
     yf = None
+
+
+def market_time_from_yahoo(info: Dict[str, Any]) -> str | None:
+    """Convert Yahoo regularMarketTime to a UTC ISO-8601 timestamp."""
+    raw = None if info is None else info.get("regularMarketTime")
+    if raw is None:
+        return None
+    if isinstance(raw, datetime):
+        if raw.tzinfo is None:
+            raw = raw.replace(tzinfo=timezone.utc)
+        return raw.astimezone(timezone.utc).isoformat()
+    try:
+        timestamp = float(raw)
+    except (TypeError, ValueError):
+        return None
+    return datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat()
 
 
 class YahooMarketProvider(MarketDataProvider):
@@ -63,7 +80,12 @@ class YahooMarketProvider(MarketDataProvider):
                 "fifty_two_week_high": info.get("fiftyTwoWeekHigh"),
                 "fifty_two_week_low": info.get("fiftyTwoWeekLow"),
                 "currency": info.get("currency", "USD"),
-                "source": SourceMeta(provider="yahoo", source_type="market", currency="USD").__dict__,
+                "market_time": market_time_from_yahoo(info),
+                "source": SourceMeta(
+                    provider="yahoo",
+                    source_type="market",
+                    currency=info.get("currency", "USD"),
+                ).__dict__,
             }
         except Exception as e:
             raise ProviderUnavailableError(f"Yahoo market snapshot unavailable: {e}")

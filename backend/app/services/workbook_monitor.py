@@ -5,15 +5,12 @@ import time
 import logging
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from sqlalchemy import Table, Column, String, Integer, JSON, select, insert, update
+from sqlalchemy import select, insert, update
 from fastapi.encoders import jsonable_encoder
+from app.models.workbook import workbook_price_events as events, workbook_price_states as states
 from app.services import workbook_workspace as workspace, company_service, excel_model_service
-from app.providers.tencent import TencentMarketProvider
 from app.services.market_quote import quote_error as validate_quote
-
-events = Table("workbook_price_events", workspace.metadata, Column("id", Integer, primary_key=True, autoincrement=True),
-               Column("ticker", String(24)), Column("payload", JSON))
-states = Table("workbook_price_states", workspace.metadata, Column("ticker", String(24), primary_key=True), Column("payload", JSON))
+from app.services import fx as fx_service
 _stop = threading.Event()
 _thread = None
 _research_thread = None
@@ -29,14 +26,28 @@ def quote(ticker, currency=None):
     price = data.get("price")
     quote_error = validate_quote(data)
     valid = quote_error is None
-    converted = price if valid and (currency is None or data.get("currency") == currency) else None
+    source_ccy = data.get("currency")
+    target_ccy = currency or source_ccy
+    converted = None
     fx = None
-    if valid and currency == "CNY" and data.get("currency") == "USD":
-        from app.services import cache
-        fx = cache.get_or_set("workbook:USDCNY", 300, TencentMarketProvider().get_usdcny)
-        if fx:
-            converted = price * fx
-    return {**data, "valuation_price": converted, "valuation_currency": currency or data.get("currency"), "fx_rate": fx, "quote_error": quote_error}
+    fx_error = None
+    if valid and price is not None:
+        if currency is None or source_ccy == currency:
+            converted = price
+            fx = 1.0 if source_ccy == currency else None
+        else:
+            converted_quote = fx_service.convert(price, source_ccy, currency)
+            converted = converted_quote["value"]
+            fx = converted_quote["rate"]
+            fx_error = converted_quote["error"]
+    quote_error = quote_error or fx_error
+    return {
+        **data,
+        "valuation_price": converted,
+        "valuation_currency": target_ccy,
+        "fx_rate": fx,
+        "quote_error": quote_error,
+    }
 
 
 def process_model(model):

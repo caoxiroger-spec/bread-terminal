@@ -1,6 +1,7 @@
 """FastAPI 应用入口。"""
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -17,18 +18,25 @@ from app.api import corporate_bonds as corporate_bonds_api
 async def lifespan(_: FastAPI):
     """建表(幂等)后启动模型监控、新闻监控与价格预警的后台线程;服务停止时一并停止。"""
     from app.database.init import create_tables
+    from app.services import corporate_bonds, public_assumption_sources
 
     create_tables()
     workbook_monitor.start()
-    storage_sector.request_refresh("backend-startup")
-    from app.services import public_assumption_sources
-    public_assumption_sources.request_refresh()
-    from app.services import corporate_bonds
-    corporate_bonds.request_refresh("backend-startup")
+    should_refresh = (
+        settings.startup_background_refresh
+        and not os.environ.get("PYTEST_CURRENT_TEST")
+    )
+    if should_refresh:
+        storage_sector.request_refresh("backend-startup")
+        public_assumption_sources.request_refresh()
+        corporate_bonds.request_refresh("backend-startup")
     try:
         yield
     finally:
         workbook_monitor.stop()
+        storage_sector.stop()
+        public_assumption_sources.stop()
+        corporate_bonds.stop()
 
 
 app = FastAPI(

@@ -168,14 +168,20 @@ def list_assumption_suggestions(ticker: str):
 
 
 @router.post("/{ticker}/suggestions/refresh")
-def refresh_assumption_suggestions(ticker: str, draft: SuggestionRefresh = SuggestionRefresh()):
+def refresh_assumption_suggestions(
+    ticker: str, draft: SuggestionRefresh | None = None
+):
     from app.services import assumption_suggestions
+    draft = draft or SuggestionRefresh()
     return call(assumption_suggestions.refresh, ticker, draft.ai, draft.force)
 
 
 @router.post("/{ticker}/suggestions/{suggestion_id}/dismiss")
-def dismiss_assumption_suggestion(ticker: str, suggestion_id: str, draft: SuggestionDismiss = SuggestionDismiss()):
+def dismiss_assumption_suggestion(
+    ticker: str, suggestion_id: str, draft: SuggestionDismiss | None = None
+):
     from app.services import assumption_suggestions
+    draft = draft or SuggestionDismiss()
     return call(assumption_suggestions.dismiss, ticker, suggestion_id, draft.note)
 
 

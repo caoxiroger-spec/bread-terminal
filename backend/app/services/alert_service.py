@@ -10,30 +10,21 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from fastapi.encoders import jsonable_encoder
-from sqlalchemy import Column, Integer, JSON, Table, insert, select
+from sqlalchemy import insert, select
 from sqlalchemy.orm import Session
 
 from app.models import Alert, Company, User
+from app.models.workbook import alert_events as events
 from app.services import company_service
 from app.services.market_quote import quote_error
 from app.services import workbook_workspace as workspace
+from app.services.user_service import DEFAULT_EMAIL, get_or_create_demo_user
 
 log = logging.getLogger(__name__)
-DEFAULT_EMAIL = "demo@local"
-
-events = Table("alert_events", workspace.metadata,
-               Column("id", Integer, primary_key=True, autoincrement=True), Column("payload", JSON))
 
 
 def demo_user(db: Session) -> User:
-    user = db.scalar(select(User).where(User.email == DEFAULT_EMAIL))
-    if user:
-        return user
-    user = User(email=DEFAULT_EMAIL, password_hash="demo", display_name="Demo User", settings={})
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    return user
+    return get_or_create_demo_user(db)
 
 
 def evaluate(alert: Alert, company: Company) -> Dict[str, Any]:

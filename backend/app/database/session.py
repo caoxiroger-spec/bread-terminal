@@ -5,10 +5,25 @@ SQLite 时不启用 pool_pre_ping 且使用 check_same_thread=False。
 """
 from __future__ import annotations
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from app.config import settings
+
+
+def apply_sqlite_pragmas(target_engine) -> None:
+    """Enable WAL, a busy timeout, and foreign keys on a SQLite engine."""
+    if target_engine.dialect.name != "sqlite":
+        return
+
+    @event.listens_for(target_engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection, connection_record):  # noqa: ARG001
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.execute("PRAGMA busy_timeout=5000")
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
 
 _engine_kwargs = {
     "future": True,
@@ -19,6 +34,7 @@ else:
     _engine_kwargs["pool_pre_ping"] = True
 
 engine = create_engine(settings.database_url, **_engine_kwargs)
+apply_sqlite_pragmas(engine)
 
 SessionLocal = sessionmaker(
     bind=engine,

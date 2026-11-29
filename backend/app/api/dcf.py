@@ -49,19 +49,24 @@ def _price_comparison(req: DCFCalculateRequest):
             raise ValueError("Invalid market price")
         comparison.update(market_price=price, market_currency=quote_currency, source="market_provider")
         if quote_currency == currency:
-            factor = 1.0
-        elif {quote_currency, currency} == {"USD", "CNY"}:
-            from app.providers.tencent import TencentMarketProvider
-            fx = TencentMarketProvider().get_usdcny()
-            if fx is None or not isfinite(fx) or fx <= 0:
-                comparison["reason"] = "USD/CNY unavailable; cross-currency upside suppressed"
-                return comparison
-            factor = fx if currency == "CNY" else 1.0 / fx
-            comparison["source"] = "market_provider+tencent_fx"
+            comparison.update(
+                data_available=True, valuation_price=price, fx_rate=1.0
+            )
         else:
-            comparison["reason"] = f"Unsupported or unknown quote currency: {quote_currency}"
-            return comparison
-        comparison.update(data_available=True, valuation_price=price * factor, fx_rate=factor)
+            from app.services import fx as fx_service
+            converted = fx_service.convert(price, quote_currency, currency)
+            if converted["value"] is None or converted["rate"] is None:
+                comparison["reason"] = (
+                    converted["error"]
+                    or f"Unsupported or unknown quote currency: {quote_currency}"
+                )
+                return comparison
+            comparison.update(
+                data_available=True,
+                valuation_price=converted["value"],
+                fx_rate=converted["rate"],
+                source="market_provider+fx",
+            )
     except Exception as exc:
         comparison["reason"] = f"Market comparison unavailable: {exc}"
     return comparison

@@ -20,6 +20,7 @@ import httpx
 
 CACHE_PATH = Path(__file__).resolve().parents[3] / "data" / "corporate_bonds.json"
 TTL = 300
+_stop = threading.Event()
 SEARCH_URL = "https://api.live.deutsche-boerse.com/v1/tradingview/search"
 PRICE_URL = "https://api.live.deutsche-boerse.com/v1/data/price_information/single"
 BOND_DATA_URL = "https://api.live.deutsche-boerse.com/v1/bonds/api/v1/data"
@@ -541,6 +542,15 @@ def snapshot_issuer(ticker, refresh=False):
     bonds = []
     if hits:
         workers = min(6, len(hits))
+        if _stop.is_set():
+            return previous or {
+                "ticker": ticker,
+                "bonds": [],
+                "issuer_gap": "刷新已停止，未编造债券记录",
+                "stale": True,
+                "last_checked_at": checked,
+                "model_write": False,
+            }
         with ThreadPoolExecutor(max_workers=workers, thread_name_prefix=f"bonds-{ticker}") as pool:
             futures = {pool.submit(enrich_hit, hit): hit["isin"] for hit in hits}
             for future in as_completed(futures):
@@ -768,8 +778,13 @@ def current_snapshot(refresh=False, ticker=None):
     return snapshot
 
 
+def stop():
+    _stop.set()
+
+
 def request_refresh(reason="manual"):
     global _warming
+    _stop.clear()
     load_cache()
     with _lock:
         if _warming:
@@ -780,6 +795,8 @@ def request_refresh(reason="manual"):
     def run():
         global _warming
         try:
+            if _stop.is_set():
+                return
             build_snapshot(refresh=True)
             with _lock:
                 _refresh_state.update({"status": "idle", "finished_at": now(), "error": None})

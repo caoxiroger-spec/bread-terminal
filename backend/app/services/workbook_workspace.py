@@ -15,19 +15,19 @@ from zipfile import ZipFile, ZIP_DEFLATED
 from xml.etree import ElementTree as ET
 
 from openpyxl import load_workbook
-from sqlalchemy import Table, Column, String, Integer, JSON, MetaData, select, update, insert
+from sqlalchemy import select, update, insert
 
+from app.database.base import Base
 from app.database.session import engine
+from app.models import workbook as workbook_models
 from app.services import excel_model_service
 from app.services.workbook_ratios import calculate_ratios
 
 CASES = ("bear", "base", "bull")
-metadata = MetaData()
-documents = Table("workbook_workspaces", metadata, Column("ticker", String(24), primary_key=True),
-                  Column("revision", Integer, nullable=False), Column("document", JSON, nullable=False))
-history = Table("workbook_workspace_history", metadata, Column("ticker", String(24), primary_key=True),
-                Column("revision", Integer, primary_key=True), Column("document", JSON, nullable=False))
-registered = Table("workbook_registry", metadata, Column("ticker", String(24), primary_key=True), Column("payload", JSON))
+metadata = Base.metadata
+documents = workbook_models.workbook_workspaces
+history = workbook_models.workbook_workspace_history
+registered = workbook_models.workbook_registry
 _lock = threading.RLock()
 _templates = {}
 _ready = WeakKeyDictionary()
@@ -429,6 +429,10 @@ def create_from_template(ticker, template_ticker, company_name):
             stream.write(output.getvalue())
     except FileExistsError as exc:
         raise Conflict("模型文件已存在，未覆盖；请检查股票注册状态") from exc
-    with engine.begin() as connection:
-        connection.execute(insert(registered).values(ticker=ticker, payload=payload))
+    try:
+        with engine.begin() as connection:
+            connection.execute(insert(registered).values(ticker=ticker, payload=payload))
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
     return get_document(ticker)

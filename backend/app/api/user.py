@@ -5,15 +5,13 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
-from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models import User
+from app.services.user_service import get_or_create_demo_user
 
 router = APIRouter(prefix="/user", tags=["user"])
-
-DEFAULT_EMAIL = "demo@local"
 DEFAULT_SETTINGS = {
     "default_ticker": "NVDA",
     "currency": "USD",
@@ -36,17 +34,6 @@ class PreferencesUpdateRequest(BaseModel):
     show_change: Optional[bool] = None
 
 
-def _get_demo_user(db: Session) -> User:
-    user = db.scalar(select(User).where(User.email == DEFAULT_EMAIL))
-    if user:
-        return user
-    user = User(email=DEFAULT_EMAIL, password_hash="demo", display_name="Demo User", settings={})
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    return user
-
-
 def _read_preferences(user: User) -> PreferencesResponse:
     settings = dict(DEFAULT_SETTINGS)
     if isinstance(user.settings, dict):
@@ -61,13 +48,13 @@ def _read_preferences(user: User) -> PreferencesResponse:
 
 @router.get("/preferences", response_model=PreferencesResponse)
 def get_preferences(db: Session = Depends(get_db)):
-    user = _get_demo_user(db)
+    user = get_or_create_demo_user(db)
     return _read_preferences(user)
 
 
 @router.put("/preferences", response_model=PreferencesResponse)
 def update_preferences(payload: PreferencesUpdateRequest, db: Session = Depends(get_db)):
-    user = _get_demo_user(db)
+    user = get_or_create_demo_user(db)
     settings = dict(user.settings or {})
     if payload.default_ticker is not None:
         settings["default_ticker"] = payload.default_ticker.upper()

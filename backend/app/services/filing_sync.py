@@ -3,10 +3,9 @@ import math
 import re
 from copy import deepcopy
 from datetime import datetime, timezone
-from sqlalchemy import Table, Column, String, JSON, select, insert, update
+from sqlalchemy import select, insert, update
+from app.models.workbook import workbook_filing_sync as configs
 from app.services import workbook_workspace as workspace, filing_facts
-
-configs = Table("workbook_filing_sync", workspace.metadata, Column("ticker", String(24), primary_key=True), Column("payload", JSON))
 LABELS = {"流动资产合计(实际)": "流动资产合计", "资产总计(实际)": "资产总计", "流动负债合计(实际)": "流动负债合计",
           "负债合计(实际)": "负债合计", "股东权益(实际)": "股东权益合计", "短期投资(流动)": "短期投资",
           "固定资产(净值)": "固定资产净值", "无形资产(不含商誉)": "无形资产净值"}

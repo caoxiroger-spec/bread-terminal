@@ -14,6 +14,7 @@ from copy import deepcopy
 from math import isfinite
 from datetime import datetime, timezone
 from pathlib import Path
+from app.services.fx import infer_quote_currency
 from typing import Any, Dict, Iterable, Optional
 
 from app.config import settings
@@ -510,7 +511,10 @@ def model_to_defaults(model: Dict[str, Any], market: Optional[Dict[str, Any]] = 
                 ("forecast_years", "model_type", "discount_convention", "holding_projection_method", "currency")}
     return {
         "ticker": model["ticker"], "available": True, **metadata,
-        "quote_currency": "USD", "current_price": price, "dcf_request": req,
+        "quote_currency": infer_quote_currency(
+            model.get("ticker"), market.get("currency") or model.get("currency")
+        ),
+        "current_price": price, "dcf_request": req,
         "assumptions": scenarios,
         "base_intrinsic": model["valuation"]["intrinsic_per_share"],
         "balance_sheet": {

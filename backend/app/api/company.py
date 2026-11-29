@@ -11,6 +11,7 @@ from fastapi import APIRouter, HTTPException, Query
 from app.config import settings
 from app.schemas.company import CompanyOut, FinancialDataOut, MarketDataOut, SearchResult
 from app.services import cache, company_service
+from app.services.fx import infer_quote_currency
 
 router = APIRouter(prefix="/company", tags=["company"])
 
@@ -124,6 +125,9 @@ def get_price_history(ticker: str, range: str = Query("1y")):
         cache.set(key, resp, ttl)
         return resp
 
+    def _currency(provider_currency=None):
+        return infer_quote_currency(ticker, provider_currency)
+
     # 1) 优先使用当前配置的行情 provider 的历史能力(如腾讯 K 线)
     try:
         from app.providers.registry import get_price_history_provider
@@ -132,10 +136,11 @@ def get_price_history(ticker: str, range: str = Query("1y")):
         if hasattr(prov, "get_price_history"):
             pts = _clean_price_points(prov.get_price_history(ticker, range), range)
             if pts:
+                provider_ccy = getattr(prov, "currency", None)
                 return _store({
                     "ticker": ticker,
                     "range": range,
-                    "currency": "USD",
+                    "currency": _currency(provider_ccy),
                     "data_available": True,
                     "points": pts,
                     "message": None,
@@ -154,12 +159,13 @@ def get_price_history(ticker: str, range: str = Query("1y")):
         import yfinance as yf
     except Exception:
         return _store({
-            "ticker": ticker, "range": range, "currency": "USD",
+            "ticker": ticker, "range": range, "currency": _currency(),
             "data_available": False, "points": [],
             "message": "价格历史数据源不可用(yfinance 未安装且无行情 provider 历史能力)",
         }, ttl=60)
     try:
-        df = yf.Ticker(ticker).history(period=period)
+        instrument = yf.Ticker(ticker)
+        df = instrument.history(period=period)
         points = []
         for dt, row in df.iterrows():
             points.append({
@@ -167,8 +173,13 @@ def get_price_history(ticker: str, range: str = Query("1y")):
                 "close": float(row["Close"]),
             })
         points = _clean_price_points(points, range)
+        yahoo_ccy = None
+        try:
+            yahoo_ccy = (getattr(instrument, "fast_info", {}) or {}).get("currency")
+        except Exception:
+            yahoo_ccy = None
         return _store({
-            "ticker": ticker, "range": range, "currency": "USD",
+            "ticker": ticker, "range": range, "currency": _currency(yahoo_ccy),
             "data_available": len(points) > 0, "points": points,
             "message": None if points else "该区间无价格数据",
             "source": "yfinance",
@@ -176,7 +187,7 @@ def get_price_history(ticker: str, range: str = Query("1y")):
         })
     except Exception as e:
         return _store({
-            "ticker": ticker, "range": range, "currency": "USD",
+            "ticker": ticker, "range": range, "currency": _currency(),
             "data_available": False, "points": [],
             "message": f"价格历史获取失败:{e}",
         }, ttl=60)

@@ -41,6 +41,7 @@ def pytest_load_initial_conftests(early_config):
         "DCF_CACHE_DISK": "0",
         "WORKBOOK_MONITOR_ENABLED": "0",
         "ALERT_MONITOR_ENABLED": "0",
+        "STARTUP_BACKGROUND_REFRESH": "false",
         "CELERY_BEAT_SCHEDULE_ENABLED": "false",
         "REDIS_URL": "redis://127.0.0.1:1/0",
         "REDIS_CACHE_URL": "redis://127.0.0.1:1/1",
@@ -65,12 +66,27 @@ def pytest_load_initial_conftests(early_config):
 @pytest.fixture(autouse=True)
 def isolated_ci_services(monkeypatch):
     from curl_cffi.requests import AsyncSession, Session
-    from app.services import cache, workbook_workspace
+    from app.services import (
+        cache,
+        corporate_bonds,
+        public_assumption_sources,
+        storage_sector,
+        workbook_workspace,
+    )
 
     assert _temporary is not None
+    cache_dir = Path(_temporary.name) / "data-cache"
+    cache_dir.mkdir(exist_ok=True)
     monkeypatch.setattr(cache, "get_client", lambda: None)
     monkeypatch.setattr(cache, "_mem", {})
     monkeypatch.setattr(workbook_workspace, "MODEL_STORAGE", Path(_temporary.name) / "registered-models")
+    monkeypatch.setattr(storage_sector, "CACHE_PATH", cache_dir / "storage_sector.json")
+    monkeypatch.setattr(corporate_bonds, "CACHE_PATH", cache_dir / "corporate_bonds.json")
+    monkeypatch.setattr(
+        public_assumption_sources,
+        "CACHE_PATH",
+        cache_dir / "public_assumption_sources.json",
+    )
 
     # yfinance uses libcurl, which bypasses pytest-socket's Python socket guard.
     def no_native_http(*args, **kwargs):

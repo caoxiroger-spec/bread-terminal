@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from xml.etree import ElementTree as ET
 
 import httpx
@@ -11,7 +11,22 @@ import httpx
 USER_AGENT = "Bread-terminal/1.0 (research; local terminal)"
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
 FOMC_RSS = "https://www.federalreserve.gov/feeds/press_monetary.xml"
-TREASURY_CSV = "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv"
+TREASURY_CSV_BASE = (
+    "https://home.treasury.gov/resource-center/data-chart-center/interest-rates/"
+    "daily-treasury-rates.csv"
+)
+TREASURY_CSV = (
+    f"{TREASURY_CSV_BASE}?type=daily_treasury_yield_curve"
+    "&field_tdr_date_value=all&_format=csv"
+)
+
+
+def treasury_year_csv_url(year: int) -> str:
+    """Official Treasury daily yield-curve CSV for a single calendar year."""
+    return (
+        f"{TREASURY_CSV_BASE}?type=daily_treasury_yield_curve"
+        f"&field_tdr_date_value={int(year)}&_format=csv"
+    )
 TTL_SECONDS = 3600
 THRESHOLD_BP = 10
 MIN_MOVE = 0.0005  # 5bp in decimal; smaller moves do not produce a target
@@ -86,27 +101,46 @@ def latest(rows: list[tuple[str, float]]) -> dict | None:
     return {"date": date, "percent": percent, "value": percent / 100.0}
 
 
+def parse_treasury_date(value: str) -> date | None:
+    token = (value or "").strip().strip('"')
+    for fmt in ("%Y-%m-%d", "%m/%d/%Y", "%m/%d/%y"):
+        try:
+            return datetime.strptime(token, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
 def parse_treasury_csv(text: str) -> list[tuple[str, float]]:
     """Daily Treasury yield CSV; looks for a 10 Yr column."""
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if len(lines) < 2:
         return []
     header = [part.strip().strip('"') for part in lines[0].split(",")]
-    index = next((i for i, name in enumerate(header) if re.search(r"10\s*(yr|year)", name, re.I)), None)
-    date_index = next((i for i, name in enumerate(header) if re.search(r"date", name, re.I)), 0)
+    index = next(
+        (i for i, name in enumerate(header) if re.search(r"10\s*(yr|year)", name, re.I)),
+        None,
+    )
+    date_index = next(
+        (i for i, name in enumerate(header) if re.search(r"date", name, re.I)),
+        0,
+    )
     if index is None:
         return []
-    rows = []
+    parsed: list[tuple[date, float]] = []
     for line in lines[1:]:
         parts = [part.strip().strip('"') for part in line.split(",")]
         if len(parts) <= max(index, date_index) or not parts[index] or parts[index] == "N/A":
             continue
+        day = parse_treasury_date(parts[date_index])
+        if day is None:
+            continue
         try:
-            rows.append((parts[date_index], float(parts[index])))
+            parsed.append((day, float(parts[index])))
         except ValueError:
             continue
-    rows.sort(key=lambda item: item[0])
-    return rows
+    parsed.sort(key=lambda item: item[0])
+    return [(day.isoformat(), value) for day, value in parsed]
 
 
 def parse_fomc_rss(text: str) -> list[dict]:
@@ -190,13 +224,17 @@ def _ust10y() -> dict:
         errors.append("FRED DGS10 无有效观测")
     except Exception as exc:
         errors.append(f"FRED DGS10 不可用: {type(exc).__name__}")
-    try:
-        point = latest(parse_treasury_csv(_get(TREASURY_CSV)))
-        if point:
-            return {**point, "source": "US Treasury daily yield curve", "error": None}
-        errors.append("美国财政部收益率曲线无有效观测")
-    except Exception as exc:
-        errors.append(f"美国财政部收益率曲线不可用: {type(exc).__name__}")
+    year = datetime.now(timezone.utc).year
+    treasury_urls = [TREASURY_CSV, treasury_year_csv_url(year), treasury_year_csv_url(year - 1)]
+    for url in treasury_urls:
+        try:
+            point = latest(parse_treasury_csv(_get(url)))
+            if point:
+                return {**point, "source": "US Treasury daily yield curve", "error": None}
+        except Exception as exc:
+            errors.append(f"美国财政部收益率曲线不可用: {type(exc).__name__}")
+            continue
+    errors.append("美国财政部收益率曲线无有效观测")
     return {"date": None, "percent": None, "value": None, "source": None,
             "error": "；".join(errors) or "数据不可用：10 年期美债收益率"}
 

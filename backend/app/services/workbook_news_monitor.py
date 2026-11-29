@@ -1,11 +1,9 @@
 """Deduplicated material-news review events, separate from price signals."""
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import Table, Column, String, Integer, JSON, UniqueConstraint, select, insert
+from sqlalchemy import select, insert
 from sqlalchemy.exc import IntegrityError
+from app.models.workbook import workbook_news_events as events
 from app.services import workbook_workspace as workspace, stock_news_service
-
-events = Table("workbook_news_events", workspace.metadata, Column("id", Integer, primary_key=True), Column("ticker", String(24)),
-               Column("article_id", String(100)), Column("payload", JSON), UniqueConstraint("ticker", "article_id"))
 
 
 def scan(ticker):

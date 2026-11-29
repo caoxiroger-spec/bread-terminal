@@ -101,6 +101,8 @@ class Settings(BaseSettings):
 
     # 后台任务
     celery_beat_schedule_enabled: bool = True
+    # 启动时刷新存储/公司债/公开假设缓存。测试与 CI 应设为 false。
+    startup_background_refresh: bool = True
 
     # Excel
     export_output_dir: str = "./exports"

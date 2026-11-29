@@ -11,35 +11,33 @@ from sqlalchemy import JSON, String
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PGUUID
 from sqlalchemy.types import TypeDecorator
 
-from app.config import settings
-
-_is_sqlite = settings.database_url.startswith("sqlite")
+JSONBType = JSON().with_variant(JSONB(), "postgresql")
 
 
-class SqliteUUID(TypeDecorator):
-    """SQLite 下将 UUID 存为 36 字符字符串。"""
+class UUIDType(TypeDecorator):
+    """Dialect-adaptive UUID: native UUID on PostgreSQL, 36-char text on SQLite."""
+
     impl = String(36)
     cache_ok = True
+
+    def load_dialect_impl(self, dialect):
+        if dialect.name == "postgresql":
+            return dialect.type_descriptor(PGUUID(as_uuid=True))
+        return dialect.type_descriptor(String(36))
 
     def process_bind_param(self, value, dialect):
         if value is None:
             return None
-        if isinstance(value, uuid.UUID):
-            return str(value)
+        if dialect.name == "postgresql":
+            return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
         return str(value)
 
     def process_result_value(self, value, dialect):
         if value is None:
             return None
+        if isinstance(value, uuid.UUID):
+            return value
         try:
-            return uuid.UUID(value)
+            return uuid.UUID(str(value))
         except (TypeError, ValueError):
             return value
-
-
-if _is_sqlite:
-    JSONBType = JSON
-    UUIDType = SqliteUUID
-else:
-    JSONBType = JSONB
-    UUIDType = PGUUID

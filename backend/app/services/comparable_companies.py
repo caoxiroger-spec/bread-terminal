@@ -2,9 +2,8 @@ from concurrent.futures import ThreadPoolExecutor
 from statistics import median
 from app.services import company_service, cache
 from app.services import public_estimates, workbook_workspace as workspace
-from sqlalchemy import Table, Column, String, JSON, select, insert, update, delete
-
-selections = Table("workbook_peer_groups", workspace.metadata, Column("ticker", String(24), primary_key=True), Column("peers", JSON))
+from sqlalchemy import select, insert, update, delete
+from app.models.workbook import workbook_peer_groups as selections
 
 GROUPS = [
     ("半导体设计与 AI 算力", ["NVDA", "AMD", "AVGO", "MRVL", "ARM", "QCOM"]),

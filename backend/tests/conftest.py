@@ -22,6 +22,10 @@ os.environ.setdefault("CELERY_BROKER_URL", "redis://localhost:6379/2")
 # 测试不写磁盘缓存(backend/.cache),避免用例之间互相污染。
 # 生产环境(exe)默认启用磁盘缓存,重启后关键数据仍可秒开。
 os.environ.setdefault("DCF_CACHE_DISK", "0")
+os.environ.setdefault("APP_ENV", "test")
+os.environ.setdefault("MARKET_DATA_PROVIDER", "mock")
+os.environ.setdefault("PRICE_HISTORY_PROVIDER", "mock")
+os.environ.setdefault("STARTUP_BACKGROUND_REFRESH", "false")
 
 
 import pytest

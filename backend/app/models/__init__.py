@@ -15,6 +15,7 @@ from app.models.x import (
     XTopic,
 )
 from app.models.user import Alert, User, Watchlist
+from app.models import workbook as workbook_models  # noqa: F401  — register tables
 
 __all__ = [
     "Company",

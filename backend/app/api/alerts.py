@@ -1,21 +1,22 @@
 """预警 API。"""
 from __future__ import annotations
 
+import math
+import uuid
 from datetime import datetime, timezone
 from typing import List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models import Alert, Company, User
-from app.services import alert_service, company_service
+from app.services import alert_service
+from app.services.user_service import get_or_create_company, get_or_create_demo_user
 
 router = APIRouter(prefix="/alerts", tags=["alerts"])
-
-DEFAULT_EMAIL = "demo@local"
 
 
 class AlertItem(BaseModel):
@@ -32,42 +33,15 @@ class AlertItem(BaseModel):
 class AlertCreateRequest(BaseModel):
     ticker: str = Field(..., min_length=1)
     condition: str = Field(..., pattern="^(above|below)$")
-    target: float
+    target: float = Field(..., gt=0)
     note: Optional[str] = None
 
-
-def _get_demo_user(db: Session) -> User:
-    user = db.scalar(select(User).where(User.email == DEFAULT_EMAIL))
-    if user:
-        return user
-    user = User(email=DEFAULT_EMAIL, password_hash="demo", display_name="Demo User", settings={})
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    return user
-
-
-def _get_or_create_company(db: Session, ticker: str) -> Company:
-    normalized = company_service.normalize_ticker(ticker)
-    company = db.scalar(select(Company).where(Company.ticker == normalized))
-    if company:
-        return company
-    profile = company_service.get_profile(normalized)
-    company = Company(
-        ticker=normalized,
-        name=profile.get("name") or normalized,
-        exchange=profile.get("exchange"),
-        currency=profile.get("currency") or "USD",
-        sector=profile.get("sector"),
-        industry=profile.get("industry"),
-        country=profile.get("country"),
-        description=profile.get("description"),
-        website=profile.get("website"),
-    )
-    db.add(company)
-    db.commit()
-    db.refresh(company)
-    return company
+    @field_validator("target")
+    @classmethod
+    def target_must_be_finite(cls, value: float) -> float:
+        if not math.isfinite(value):
+            raise ValueError("target must be a finite number")
+        return value
 
 
 def _serialize_alert(db: Session, row: Alert, company: Company) -> AlertItem:
@@ -76,7 +50,7 @@ def _serialize_alert(db: Session, row: Alert, company: Company) -> AlertItem:
 
 @router.get("", response_model=List[AlertItem])
 def list_alerts(db: Session = Depends(get_db)):
-    user = _get_demo_user(db)
+    user = get_or_create_demo_user(db)
     rows = (
         db.query(Alert, Company)
         .outerjoin(Company, Alert.company_id == Company.id)
@@ -107,8 +81,8 @@ def alert_events():
 
 @router.post("", response_model=AlertItem)
 def create_alert(req: AlertCreateRequest, db: Session = Depends(get_db)):
-    user = _get_demo_user(db)
-    company = _get_or_create_company(db, req.ticker)
+    user = get_or_create_demo_user(db)
+    company = get_or_create_company(db, req.ticker)
     condition = {"operator": "GTE" if req.condition == "above" else "LTE", "value": req.target}
     alert = Alert(
         user_id=user.id,
@@ -127,8 +101,12 @@ def create_alert(req: AlertCreateRequest, db: Session = Depends(get_db)):
 
 @router.delete("/{alert_id}")
 def delete_alert(alert_id: str, db: Session = Depends(get_db)):
-    user = _get_demo_user(db)
-    row = db.scalar(select(Alert).where(Alert.id == alert_id, Alert.user_id == user.id))
+    try:
+        alert_uuid = uuid.UUID(str(alert_id))
+    except (TypeError, ValueError, AttributeError):
+        raise HTTPException(status_code=422, detail="invalid alert id")
+    user = get_or_create_demo_user(db)
+    row = db.scalar(select(Alert).where(Alert.id == alert_uuid, Alert.user_id == user.id))
     if not row:
         raise HTTPException(status_code=404, detail="alert not found")
     db.delete(row)

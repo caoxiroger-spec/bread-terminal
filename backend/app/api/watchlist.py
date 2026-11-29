@@ -10,11 +10,9 @@ from sqlalchemy.orm import Session
 
 from app.database.session import get_db
 from app.models import Company, User, Watchlist
-from app.services import company_service
+from app.services.user_service import get_or_create_company, get_or_create_demo_user
 
 router = APIRouter(prefix="/watchlist", tags=["watchlist"])
-
-DEFAULT_EMAIL = "demo@local"
 
 
 class WatchlistItem(BaseModel):
@@ -30,43 +28,9 @@ class WatchlistUpsertRequest(BaseModel):
     ticker: str = Field(..., min_length=1)
 
 
-def _get_demo_user(db: Session) -> User:
-    user = db.scalar(select(User).where(User.email == DEFAULT_EMAIL))
-    if user:
-        return user
-    user = User(email=DEFAULT_EMAIL, password_hash="demo", display_name="Demo User", settings={})
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    return user
-
-
-def _get_or_create_company(db: Session, ticker: str) -> Company:
-    normalized = company_service.normalize_ticker(ticker)
-    company = db.scalar(select(Company).where(Company.ticker == normalized))
-    if company:
-        return company
-    profile = company_service.get_profile(normalized)
-    company = Company(
-        ticker=normalized,
-        name=profile.get("name") or normalized,
-        exchange=profile.get("exchange"),
-        currency=profile.get("currency") or "USD",
-        sector=profile.get("sector"),
-        industry=profile.get("industry"),
-        country=profile.get("country"),
-        description=profile.get("description"),
-        website=profile.get("website"),
-    )
-    db.add(company)
-    db.commit()
-    db.refresh(company)
-    return company
-
-
 @router.get("", response_model=List[WatchlistItem])
 def list_watchlist(db: Session = Depends(get_db)):
-    user = _get_demo_user(db)
+    user = get_or_create_demo_user(db)
     items = (
         db.query(Watchlist, Company)
         .join(Company, Watchlist.company_id == Company.id)
@@ -89,8 +53,8 @@ def list_watchlist(db: Session = Depends(get_db)):
 
 @router.post("", response_model=WatchlistItem)
 def add_watchlist_item(req: WatchlistUpsertRequest, db: Session = Depends(get_db)):
-    user = _get_demo_user(db)
-    company = _get_or_create_company(db, req.ticker)
+    user = get_or_create_demo_user(db)
+    company = get_or_create_company(db, req.ticker)
     exists = db.scalar(
         select(Watchlist).where(Watchlist.user_id == user.id, Watchlist.company_id == company.id)
     )
@@ -120,7 +84,7 @@ def add_watchlist_item(req: WatchlistUpsertRequest, db: Session = Depends(get_db
 
 @router.delete("/{ticker}")
 def remove_watchlist_item(ticker: str, db: Session = Depends(get_db)):
-    user = _get_demo_user(db)
+    user = get_or_create_demo_user(db)
     company = db.scalar(select(Company).where(Company.ticker == company_service.normalize_ticker(ticker)))
     if not company:
         raise HTTPException(status_code=404, detail="ticker not found")

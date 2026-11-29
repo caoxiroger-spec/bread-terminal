@@ -69,8 +69,8 @@ def get_profile(ticker: str) -> Dict[str, Any]:
 def _market_providers():
     """返回按优先级排序的行情 provider 列表: 腾讯实时(默认主源) -> Yahoo -> mock。
 
-    腾讯实时行情为国内直连、延迟最低的实时报价;Yahoo 作为二次降级(覆盖更多市场),
-    最后用 mock 兜底, 保证任何情况下都能返回可用数据。
+    腾讯实时行情为国内直连、延迟最低的实时报价;Yahoo 作为二次降级(覆盖更多市场)。
+    仅在 MARKET_DATA_PROVIDER=mock 或 APP_ENV=test 时追加 Mock,避免生产静默假价。
     """
     primary = get_market_data_provider()
     seen = {primary.name}
@@ -85,7 +85,10 @@ def _market_providers():
 
         seen.add("yahoo")
         yield YahooMarketProvider()
-    if "mock" not in seen:
+    allow_mock = (
+        settings.market_data_provider == "mock" or settings.app_env == "test"
+    )
+    if "mock" not in seen and allow_mock:
         from app.providers.mock import MockMarketProvider
 
         yield MockMarketProvider()

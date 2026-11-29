@@ -25,6 +25,7 @@ _lock = threading.RLock()
 _key_locks = {}
 _loaded = False
 _warming = False
+_stop = threading.Event()
 
 
 def now():
@@ -259,6 +260,8 @@ def references(ticker,currency,refresh=False):
     def gdp():return cached("gdp:us:10ycagr",lambda:parse_gdp(fetch(GDP_URL)),refresh)
     def stock():return cached("chart:"+chart_symbol(ticker),lambda:get_chart(chart_symbol(ticker)),refresh)
     def benchmark():return cached("chart:^GSPC",lambda:get_chart("^GSPC"),refresh)
+    if _stop.is_set():
+        return {}
     with ThreadPoolExecutor(max_workers=4) as pool:
         jobs={name:pool.submit(fn) for name,fn in (("erp",erp),("g",gdp),("stock",stock),("benchmark",benchmark))}
         data={name:job.result() for name,job in jobs.items()}
@@ -335,19 +338,29 @@ def add_public_references(ticker,currency,rows,rates,source,refresh=False):
     return result
 
 
+def stop():
+    _stop.set()
+
+
 def request_refresh():
     global _warming
+    _stop.clear()
     with _lock:
         if _warming:return {"status":"already_running"}
         _warming=True
     def run():
         global _warming
         try:
+            if _stop.is_set():
+                return
             for model in workspace.list_models():
+                if _stop.is_set():
+                    return
                 try:
                     from app.services.assumption_foundation import get_foundation
                     get_foundation(model["ticker"], False)
-                except Exception:pass
+                except Exception:
+                    pass
         finally:
             with _lock:_warming=False
     threading.Thread(target=run,name="public-assumption-startup-refresh",daemon=True).start()
