@@ -45,6 +45,17 @@ _cache: dict = {}
 fetch = None
 
 
+
+def treasury_csv_urls(year: int | None = None) -> list[str]:
+    """Prefer official year feeds; keep the legacy all-years URL as a last resort."""
+    if year is None:
+        year = datetime.now(timezone.utc).year
+    return [
+        treasury_year_csv_url(year),
+        treasury_year_csv_url(year - 1),
+        TREASURY_CSV,
+    ]
+
 def _default_fetch(url: str, timeout: float = 10.0) -> str:
     response = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=timeout, follow_redirects=True)
     response.raise_for_status()
@@ -225,7 +236,7 @@ def _ust10y() -> dict:
     except Exception as exc:
         errors.append(f"FRED DGS10 不可用: {type(exc).__name__}")
     year = datetime.now(timezone.utc).year
-    treasury_urls = [TREASURY_CSV, treasury_year_csv_url(year), treasury_year_csv_url(year - 1)]
+    treasury_urls = treasury_csv_urls(year)
     for url in treasury_urls:
         try:
             point = latest(parse_treasury_csv(_get(url)))

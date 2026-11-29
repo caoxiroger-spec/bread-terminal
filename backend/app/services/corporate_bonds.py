@@ -14,11 +14,13 @@ import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from pathlib import Path
+
+from app.config import settings
 from urllib.parse import quote
 
 import httpx
 
-CACHE_PATH = Path(__file__).resolve().parents[3] / "data" / "corporate_bonds.json"
+CACHE_PATH = settings.resolved_data_dir() / "corporate_bonds.json"
 TTL = 300
 _stop = threading.Event()
 SEARCH_URL = "https://api.live.deutsche-boerse.com/v1/tradingview/search"

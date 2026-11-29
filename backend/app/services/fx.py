@@ -29,11 +29,17 @@ def infer_quote_currency(
         return "CNY"
     if suffix in {"HK", "HKG"}:
         return "HKD"
-    digits = symbol.split(".")[0]
-    if symbol and digits.isdigit():
-        if len(digits) == 6:
+    if suffix in {"KS", "KQ"}:
+        return "KRW"
+    if suffix in {"TW", "TWO"}:
+        return "TWD"
+    if suffix == "T":
+        return "JPY"
+    # Bare numeric tickers only: 6 digits are A-shares, 5 digits are Hong Kong.
+    if symbol and "." not in symbol and symbol.isdigit():
+        if len(symbol) == 6:
             return "CNY"
-        if len(digits) == 5:
+        if len(symbol) == 5:
             return "HKD"
     if provider_currency and str(provider_currency).strip():
         return str(provider_currency).strip().upper()

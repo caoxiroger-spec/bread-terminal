@@ -3,33 +3,67 @@ import { NextRequest, NextResponse } from "next/server";
 export const dynamic = "force-dynamic";
 
 const METHODS_WITHOUT_BODY = new Set(["GET", "HEAD"]);
+const MAX_BODY_BYTES = 10 * 1024 * 1024;
+const STREAM_PATH = "ai/research/stream";
+const PROXY_TIMEOUT_MS = 170000;
 
 function backendUrl(request: NextRequest, path: string[] = []) {
-  const base = (process.env.BREAD_BACKEND_URL || "http://127.0.0.1:8000").replace(/\/$/, "");
+  const base = (process.env.BREAD_BACKEND_URL || "http://127.0.0.1:8000").replace(
+    /\/$/,
+    "",
+  );
   const suffix = path.map((part) => encodeURIComponent(part)).join("/");
   return `${base}/api${suffix ? `/${suffix}` : ""}${request.nextUrl.search}`;
+}
+
+function isStreamPath(path: string[] = []) {
+  return path.join("/") === STREAM_PATH;
 }
 
 async function proxy(
   request: NextRequest,
   context: { params: { path?: string[] } },
 ) {
+  const path = context.params.path ?? [];
   const headers = new Headers(request.headers);
   headers.delete("host");
   headers.delete("connection");
   headers.delete("content-length");
 
+  let body: ArrayBuffer | undefined;
+  if (!METHODS_WITHOUT_BODY.has(request.method)) {
+    const declared = request.headers.get("content-length");
+    if (declared && Number(declared) > MAX_BODY_BYTES) {
+      return NextResponse.json(
+        { detail: "请求体超过 10MB 上限" },
+        { status: 413 },
+      );
+    }
+    body = await request.arrayBuffer();
+    if (body.byteLength > MAX_BODY_BYTES) {
+      return NextResponse.json(
+        { detail: "请求体超过 10MB 上限" },
+        { status: 413 },
+      );
+    }
+  }
+
   let response: Response;
   try {
-    response = await fetch(backendUrl(request, context.params.path), {
+    response = await fetch(backendUrl(request, path), {
       method: request.method,
       headers,
-      body: METHODS_WITHOUT_BODY.has(request.method) ? undefined : await request.arrayBuffer(),
+      body,
       cache: "no-store",
-      signal: AbortSignal.timeout(170000),
+      signal: isStreamPath(path)
+        ? undefined
+        : AbortSignal.timeout(PROXY_TIMEOUT_MS),
     });
   } catch {
-    return NextResponse.json({ detail: "本地计算服务暂时无法连接或请求超时；未修改已保存模型。" }, { status: 502 });
+    return NextResponse.json(
+      { detail: "本地计算服务暂时无法连接或请求超时；未修改已保存模型。" },
+      { status: 502 },
+    );
   }
 
   const responseHeaders = new Headers(response.headers);

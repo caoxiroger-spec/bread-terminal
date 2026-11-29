@@ -25,17 +25,15 @@ import redis
 
 from app.config import settings
 
-# backend/.cache (与包路径绑定,不受 cwd 影响)
-_CACHE_DIR = os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), ".cache"
-)
+def _cache_directory() -> str:
+    return str(settings.cache_dir())
 
 # 测试环境可关闭磁盘缓存,避免用例间互相污染: DCF_CACHE_DISK=0
 _DISK_ENABLED = os.environ.get("DCF_CACHE_DISK", "1") != "0"
 
 if _DISK_ENABLED:
     try:
-        os.makedirs(_CACHE_DIR, exist_ok=True)
+        os.makedirs(_cache_directory(), exist_ok=True)
     except Exception:
         _DISK_ENABLED = False
 
@@ -73,7 +71,7 @@ def get_client() -> Optional[redis.Redis]:
 
 
 def _file_path(key: str) -> str:
-    return os.path.join(_CACHE_DIR, hashlib.md5(key.encode("utf-8")).hexdigest() + ".json")
+    return os.path.join(_cache_directory(), hashlib.md5(key.encode("utf-8")).hexdigest() + ".json")
 
 
 def _disk_get(key: str) -> Optional[Tuple[float, Any]]:

@@ -356,7 +356,9 @@ def test_create_export_job_roundtrip():
     assert status["data_available"] is True
     assert status["is_demo"] is False
     assert status["sheets"] == EXPECTED_SHEETS
-    assert Path(status["file_path"]).is_file()
+    assert "file_path" not in status
+    exported = excel_service.get_export_file_path(file_id)
+    assert exported is not None and exported.is_file()
 
 
 def test_export_invalid_assumptions_report_failed_job():

@@ -4,11 +4,13 @@ from __future__ import annotations
 import os
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
 from app.api import alerts, ai, company, dcf, export, guidance, management, market, news, system, user, watchlist, x
 from app.config import settings
+from app.security import TRUSTED_ORIGIN_REGEX, is_trusted_origin
 from app.api import stock_news, workbooks
 from app.services import workbook_monitor, storage_sector
 from app.api import storage_sector as storage_sector_api
@@ -46,15 +48,28 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-# Workbook writes are private to local/configured frontends, not arbitrary sites.
+# Local and LAN browsers may call the API; public third-party Origins cannot.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[settings.frontend_origin],
-    allow_origin_regex=r"^https?://(?:localhost|127\.0\.0\.1)(?::\d+)?$",
+    allow_origin_regex=TRUSTED_ORIGIN_REGEX,
     allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def reject_public_write_origins(request: Request, call_next):
+    """Block mutating requests from a public Origin; allow LAN and no Origin."""
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"}:
+        origin = request.headers.get("origin")
+        if origin and not is_trusted_origin(origin):
+            return JSONResponse(
+                {"detail": "仅允许本机或局域网工作台访问"},
+                status_code=403,
+            )
+    return await call_next(request)
 
 
 @app.get("/")

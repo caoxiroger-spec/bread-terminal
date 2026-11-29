@@ -9,6 +9,7 @@ from __future__ import annotations
 import threading
 import uuid
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Dict, Optional
 
 from app.config import settings
@@ -124,10 +125,26 @@ def get_export_status(file_id: str) -> Dict[str, Any]:
     }
     if job.get("result"):
         result["filename"] = job["result"]["filename"]
-        result["file_path"] = job["result"]["file_path"]
         result["sheets"] = job["result"]["sheets"]
         result["audit"] = job["result"]["audit"]
         result["is_demo"] = job["result"]["is_demo"]
     if job.get("error"):
         result["error"] = job["error"]
     return result
+
+
+def get_export_file_path(file_id: str) -> Optional[Path]:
+    """Return the generated file only if it stays inside the export directory."""
+    with _LOCK:
+        job = _JOBS.get(file_id)
+        if job is None or job.get("status") != "completed":
+            return None
+        payload = job.get("result") or {}
+        raw = payload.get("file_path")
+    if not raw:
+        return None
+    path = Path(raw).resolve()
+    root_dir = settings.export_dir().resolve()
+    if not path.is_relative_to(root_dir):
+        return None
+    return path if path.is_file() else None

@@ -20,6 +20,7 @@ from sqlalchemy import select, update, insert
 from app.database.base import Base
 from app.database.session import engine
 from app.models import workbook as workbook_models
+from app.config import settings
 from app.services import excel_model_service
 from app.services.workbook_ratios import calculate_ratios
 
@@ -31,7 +32,7 @@ registered = workbook_models.workbook_registry
 _lock = threading.RLock()
 _templates = {}
 _ready = WeakKeyDictionary()
-MODEL_STORAGE = Path(__file__).resolve().parents[2] / "data" / "workbooks"
+MODEL_STORAGE = settings.workbooks_dir()
 
 
 class Conflict(ValueError):

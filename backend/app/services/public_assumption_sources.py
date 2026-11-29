@@ -18,7 +18,7 @@ from app.services import filing_facts, workbook_workspace as workspace
 
 ERP_URL = "https://pages.stern.nyu.edu/adamodar/New_Home_Page/datafile/histimpl.html"
 GDP_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=GDP"
-CACHE_PATH = Path(__file__).resolve().parents[3] / "data" / "public_assumption_sources.json"
+CACHE_PATH = settings.resolved_data_dir() / "public_assumption_sources.json"
 TTL = 300
 _cache = {}
 _lock = threading.RLock()

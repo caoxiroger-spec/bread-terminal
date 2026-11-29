@@ -1,14 +1,12 @@
 """Excel 导出 API(P4:异步任务 + 轮询 + 下载)。"""
 from __future__ import annotations
 
-import os
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from app.config import settings
 from app.services import excel_service
 
 router = APIRouter(prefix="/export", tags=["export"])
@@ -16,8 +14,8 @@ router = APIRouter(prefix="/export", tags=["export"])
 
 class ExportRequest(BaseModel):
     ticker: str = Field(..., description="股票代码")
-    scenario: str = "base"
-    unit: str = "millions"  # millions | billions
+    scenario: Literal["bear", "base", "bull"] = "base"
+    unit: Literal["raw", "millions", "billions"] = "millions"
     assumptions: Optional[Dict[str, Any]] = None
     x_posts: Optional[List[Dict[str, Any]]] = None
     x_summary: Optional[Dict[str, Any]] = None
@@ -54,13 +52,11 @@ def get_export(file_id: str):
 def download_export(file_id: str):
     """下载已生成的 Excel 文件。"""
     status = excel_service.get_export_status(file_id)
-    if status["status"] != "completed" or not status.get("file_path"):
+    path = excel_service.get_export_file_path(file_id)
+    if status["status"] != "completed" or path is None:
         raise HTTPException(status_code=404, detail="导出尚未完成或不存在")
-    fp = status["file_path"]
-    if not os.path.exists(fp):
-        raise HTTPException(status_code=404, detail="导出文件已被清理")
     return FileResponse(
-        fp,
+        path,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        filename=status.get("filename", os.path.basename(fp)),
+        filename=status.get("filename", path.name),
     )

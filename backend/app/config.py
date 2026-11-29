@@ -14,9 +14,6 @@ _PROJECT_ROOT = Path(__file__).resolve().parents[2]
 _ENV_FILES = (str(_PROJECT_ROOT / ".env"), ".env")
 
 
-_LEGACY_EXCEL_MODEL_ROOT = r"D:\workbudy\2026-08-10-16-39-04"
-
-
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_file=_ENV_FILES,
@@ -65,7 +62,7 @@ class Settings(BaseSettings):
 
     # User-maintained Excel DCF models (the valuation source of truth)
     excel_model_enabled: bool = True
-    # 原始 Excel 模型目录。留空时依次尝试 backend/models 与旧版 Windows 默认目录。
+    # 原始 Excel 模型目录。留空时使用 backend/models。
     excel_model_root: str = ""
 
     # X / social discussion
@@ -104,24 +101,54 @@ class Settings(BaseSettings):
     # 启动时刷新存储/公司债/公开假设缓存。测试与 CI 应设为 false。
     startup_background_refresh: bool = True
 
+    # 统一数据目录。留空时使用 <project_root>/data。
+    data_dir: str = ""
+
     # Excel
-    export_output_dir: str = "./exports"
+    # 留空或 "./exports" 时使用 <project_root>/exports，避免依赖进程 CWD。
+    export_output_dir: str = ""
     export_fcf_mode: str = "millions"  # millions | billions
 
     # 演示数据
     seed_demo_data: bool = True
 
 
-    def excel_model_dir(self) -> Path:
-        """解析原始模型目录:显式配置 > backend/models > 旧版 Windows 默认目录。
+    def resolved_data_dir(self) -> Path:
+        """Project data directory; default is <project_root>/data."""
+        raw = (self.data_dir or "").strip()
+        if raw:
+            return Path(raw).expanduser().resolve()
+        return (_PROJECT_ROOT / "data").resolve()
 
-        显式配置即使不存在也原样返回,让 /api/system/providers 能如实报告目录缺失。
+    def workbooks_dir(self) -> Path:
+        """Workbook copies. Keep using backend/data/workbooks when it already exists."""
+        legacy = Path(__file__).resolve().parents[1] / "data" / "workbooks"
+        if legacy.is_dir():
+            return legacy
+        return self.resolved_data_dir() / "workbooks"
+
+    def cache_dir(self) -> Path:
+        """Disk cache. Keep using backend/.cache when it already exists."""
+        legacy = Path(__file__).resolve().parents[1] / ".cache"
+        if legacy.is_dir():
+            return legacy
+        return self.resolved_data_dir() / "cache"
+
+    def export_dir(self) -> Path:
+        """Excel export directory, independent of the process working directory."""
+        raw = (self.export_output_dir or "").strip()
+        if raw and raw not in {"./exports", "exports"}:
+            return Path(raw).expanduser().resolve()
+        return (_PROJECT_ROOT / "exports").resolve()
+
+    def excel_model_dir(self) -> Path:
+        """Resolve the official model directory: explicit setting, else backend/models.
+
+        An explicit path is returned even if it is missing so providers can report it.
         """
         if self.excel_model_root.strip():
             return Path(self.excel_model_root).expanduser()
-        bundled = Path(__file__).resolve().parents[1] / "models"
-        legacy = Path(_LEGACY_EXCEL_MODEL_ROOT)
-        return bundled if bundled.is_dir() or not legacy.is_dir() else legacy
+        return Path(__file__).resolve().parents[1] / "models"
 
 
 @lru_cache

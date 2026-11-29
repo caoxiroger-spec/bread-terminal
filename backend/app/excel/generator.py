@@ -208,7 +208,7 @@ def _save(model: ExcelModel, output_dir: Optional[str]) -> Dict[str, Any]:
         errors = [item["message"] for item in audit["items"] if item["status"] == "fail"]
         raise ValueError("DCF export audit failed: " + "; ".join(errors))
     wb = build_workbook(model)
-    out_dir = output_dir or settings.export_output_dir
+    out_dir = output_dir or str(settings.export_dir())
     os.makedirs(out_dir, exist_ok=True)
     file_id = uuid4().hex
     filename = f"dcf_{model.ticker}_{model.scenario}_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{file_id[:8]}.xlsx"

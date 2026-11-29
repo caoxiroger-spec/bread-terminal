@@ -10,9 +10,10 @@ import socket
 import subprocess
 import urllib.request
 import urllib.error
+import shutil
 from pathlib import Path
 
-ROOT = Path("/Users/cx/bread-terminal")
+ROOT = Path(__file__).resolve().parents[1]
 LOGDIR = ROOT / "logs"
 BACKEND_LOG = LOGDIR / "backend.log"
 FRONTEND_LOG = LOGDIR / "frontend.log"
@@ -20,20 +21,74 @@ LAUNCHER_LOG = LOGDIR / "launcher.log"
 BACKEND_PIDFILE = LOGDIR / "backend.pid"
 FRONTEND_PIDFILE = LOGDIR / "frontend.pid"
 LOCKDIR = LOGDIR / "launcher.lockdir"
-PY = ROOT / "backend" / ".venv" / "bin" / "python"
-NODE = Path("/opt/homebrew/opt/node@22/bin/node")
 NEXT_BIN = ROOT / "frontend" / "node_modules" / "next" / "dist" / "bin" / "next"
-BACKEND_HOST = "127.0.0.1"
-BACKEND_PORT = 8000
-FRONTEND_HOST = "127.0.0.1"
-FRONTEND_PORT = 3000
-BACKEND_HEALTH = "http://127.0.0.1:8000/health"
-PAGE_URL = "http://localhost:3000/"
+BACKEND_HOST = os.environ.get("BREAD_BACKEND_HOST", "127.0.0.1")
+BACKEND_PORT = int(os.environ.get("BREAD_BACKEND_PORT", "8000"))
+FRONTEND_HOST = os.environ.get("BREAD_FRONTEND_HOST", "0.0.0.0")
+FRONTEND_PORT = int(os.environ.get("BREAD_FRONTEND_PORT", "3000"))
+BACKEND_HEALTH = f"http://127.0.0.1:{BACKEND_PORT}/health"
+PAGE_URL = f"http://localhost:{FRONTEND_PORT}/"
 ROOT_STR = str(ROOT)
+LOG_MAX_BYTES = 10 * 1024 * 1024
+LOG_BACKUPS = 3
+
+
+
+def resolve_python() -> Path:
+    venv = ROOT / "backend" / ".venv" / "bin" / "python"
+    if venv.is_file() and os.access(venv, os.X_OK):
+        return venv
+    for name in ("python3.12", "python3"):
+        found = shutil.which(name)
+        if found:
+            return Path(found)
+    raise RuntimeError("未找到可用的 Python 解释器（backend/.venv 或 python3）")
+
+
+def resolve_node() -> Path:
+    found = shutil.which("node")
+    if found:
+        return Path(found)
+    raise RuntimeError("未找到 Node.js：请将 node 加入 PATH 后重试")
+
+
+def runtime_path(env: dict[str, str] | None = None) -> str:
+    """Keep the caller PATH; prepend discovered node/python directories."""
+    current = (env or os.environ).get("PATH", "/usr/bin:/bin:/usr/sbin:/sbin")
+    parts: list[str] = []
+    for exe in (resolve_python(),):
+        parent = str(exe.parent)
+        if parent not in parts:
+            parts.append(parent)
+    node = shutil.which("node")
+    if node:
+        parent = str(Path(node).parent)
+        if parent not in parts:
+            parts.append(parent)
+    venv_bin = ROOT / "backend" / ".venv" / "bin"
+    if venv_bin.is_dir() and str(venv_bin) not in parts:
+        parts.append(str(venv_bin))
+    return os.pathsep.join(parts + [current])
+
+
+def rotate_log(path: Path) -> None:
+    """Split a log when it exceeds 10MB and keep at most three rotated copies."""
+    if not path.is_file() or path.stat().st_size <= LOG_MAX_BYTES:
+        return
+    oldest = path.with_name(f"{path.name}.{LOG_BACKUPS}")
+    if oldest.exists():
+        oldest.unlink()
+    for index in range(LOG_BACKUPS, 1, -1):
+        src = path.with_name(f"{path.name}.{index - 1}")
+        dest = path.with_name(f"{path.name}.{index}")
+        if src.exists():
+            src.rename(dest)
+    path.rename(path.with_name(f"{path.name}.1"))
 
 
 def log(msg: str) -> None:
     LOGDIR.mkdir(parents=True, exist_ok=True)
+    rotate_log(LAUNCHER_LOG)
     ts = time.strftime("%Y-%m-%d %H:%M:%S %Z")
     with LAUNCHER_LOG.open("a", encoding="utf-8") as fh:
         fh.write(f"[{ts}] {msg}\n")
@@ -150,11 +205,12 @@ def port_conflict(port: int, kind: str) -> str | None:
 def spawn_detached(cmd: list[str], cwd: Path, logfile: Path) -> int:
     """Start cmd in a new session so the Desktop app exiting cannot kill it."""
     env = os.environ.copy()
-    env["PATH"] = "/opt/homebrew/opt/node@22/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
-    env["BREAD_BACKEND_URL"] = "http://127.0.0.1:8000"
+    env["PATH"] = runtime_path(env)
+    env["BREAD_BACKEND_URL"] = f"http://127.0.0.1:{BACKEND_PORT}"
     env["NEXT_DIST_DIR"] = ".next"
     env["NEXT_TELEMETRY_DISABLED"] = "1"
     logfile.parent.mkdir(parents=True, exist_ok=True)
+    rotate_log(logfile)
     fh = logfile.open("a", encoding="utf-8")
     try:
         proc = subprocess.Popen(
@@ -180,11 +236,10 @@ def ensure_backend() -> int:
     conflict = port_conflict(BACKEND_PORT, "backend")
     if conflict:
         raise RuntimeError(conflict)
-    if not PY.is_file() or not os.access(PY, os.X_OK):
-        raise RuntimeError(f"未找到后端虚拟环境：{PY}")
+    python = resolve_python()
     log(f"正在启动后端 -> http://{BACKEND_HOST}:{BACKEND_PORT}")
     grandchild = spawn_detached(
-        [str(PY), "-m", "uvicorn", "app.main:app", "--host", BACKEND_HOST, "--port", str(BACKEND_PORT)],
+        [str(python), "-m", "uvicorn", "app.main:app", "--host", BACKEND_HOST, "--port", str(BACKEND_PORT)],
         ROOT / "backend",
         BACKEND_LOG,
     )
@@ -204,11 +259,21 @@ def ensure_frontend() -> int:
         raise RuntimeError(conflict)
     if not (ROOT / "frontend" / ".next" / "BUILD_ID").is_file():
         raise RuntimeError(f"未找到前端生产构建 {ROOT / 'frontend' / '.next' / 'BUILD_ID'}")
-    if not NODE.is_file() or not os.access(NODE, os.X_OK):
-        raise RuntimeError(f"未找到 Node: {NODE}")
-    log(f"正在启动前端 -> {PAGE_URL} （代理到 http://127.0.0.1:8000）")
+    node = resolve_node()
+    log(
+        f"正在启动前端 -> {PAGE_URL} "
+        f"（监听 {FRONTEND_HOST}:{FRONTEND_PORT}，代理到 127.0.0.1:{BACKEND_PORT}）"
+    )
     grandchild = spawn_detached(
-        [str(NODE), str(NEXT_BIN), "start", "-p", str(FRONTEND_PORT)],
+        [
+            str(node),
+            str(NEXT_BIN),
+            "start",
+            "-H",
+            FRONTEND_HOST,
+            "-p",
+            str(FRONTEND_PORT),
+        ],
         ROOT / "frontend",
         FRONTEND_LOG,
     )
@@ -234,7 +299,8 @@ def wait_for(name: str, check, seconds: int) -> None:
 def other_launcher_running() -> bool:
     me = os.getpid()
     try:
-        out = subprocess.check_output(["pgrep", "-f", "/Users/cx/bread-terminal/mac-start/supervise.py"], text=True)
+        pattern = str(Path(__file__).resolve())
+        out = subprocess.check_output(["pgrep", "-f", pattern], text=True)
     except subprocess.CalledProcessError:
         return False
     for line in out.split():
@@ -285,24 +351,24 @@ def main() -> int:
         be = ensure_backend()
         wait_for("backend", backend_healthy, 40)
         # Even a warm/repeated Desktop open requests a coalesced background update.
-        try:
-            req = urllib.request.Request("http://127.0.0.1:8000/api/storage-sector/refresh", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=3) as response:
-                log("存储产业启动更新: " + response.read().decode("utf-8", "replace"))
-        except Exception as exc:
-            log(f"存储产业更新请求失败（不阻塞启动）: {exc}")
-        try:
-            req = urllib.request.Request("http://127.0.0.1:8000/api/workbooks/macro/public-refresh", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=3) as response:
-                log("假设公开源启动更新: " + response.read().decode("utf-8", "replace"))
-        except Exception as exc:
-            log(f"假设公开源更新请求失败（不阻塞启动）: {exc}")
-        try:
-            req = urllib.request.Request("http://127.0.0.1:8000/api/bonds/refresh", data=b"{}", headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=3) as response:
-                log("公司债券启动更新: " + response.read().decode("utf-8", "replace"))
-        except Exception as exc:
-            log(f"公司债券更新请求失败（不阻塞启动）: {exc}")
+        startup_posts = (
+            (f"http://127.0.0.1:{BACKEND_PORT}/api/storage-sector/refresh", "存储产业"),
+            (f"http://127.0.0.1:{BACKEND_PORT}/api/workbooks/macro/public-refresh", "假设公开源"),
+            (f"http://127.0.0.1:{BACKEND_PORT}/api/bonds/refresh", "公司债券"),
+        )
+        for url, label in startup_posts:
+            try:
+                req = urllib.request.Request(
+                    url,
+                    data=b"{}",
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=3) as response:
+                    body = response.read().decode("utf-8", "replace")
+                    log(f"{label}启动更新: {body}")
+            except Exception as exc:
+                log(f"{label}更新请求失败（不阻塞启动）: {exc}")
         fe = ensure_frontend()
         wait_for("frontend", frontend_healthy, 40)
         open_browser()
@@ -316,7 +382,12 @@ def main() -> int:
                 [
                     "osascript",
                     "-e",
-                    f'display dialog "面包启动失败。请查看日志：\\n{LAUNCHER_LOG}\\n{BACKEND_LOG}\\n{FRONTEND_LOG}" with title "面包" buttons {{"好"}} default button 1 giving up after 12',
+                    (
+                        "display dialog \"面包启动失败。请查看日志：\n"
+                        f"{LAUNCHER_LOG}\n{BACKEND_LOG}\n{FRONTEND_LOG}\""
+                        ' with title "面包" buttons {"好"} default button 1 '
+                        "giving up after 12"
+                    ),
                 ],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

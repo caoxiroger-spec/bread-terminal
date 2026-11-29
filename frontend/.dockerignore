@@ -1,0 +1,8 @@
+node_modules
+.next
+.next-dev
+.next_3001
+out
+coverage
+*.log
+.DS_Store

@@ -1,8 +1,9 @@
 """Corporate bond market page API. Read-only; never writes workbooks."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, Query, Request
 
+from app.security import reject_untrusted_origin
 from app.services import corporate_bonds
 
 router = APIRouter(prefix="/bonds", tags=["corporate-bonds"])
@@ -14,5 +15,6 @@ def get_bonds(ticker: str | None = Query(default=None), refresh: bool = Query(de
 
 
 @router.post("/refresh")
-def refresh_bonds():
+def refresh_bonds(request: Request):
+    reject_untrusted_origin(request)
     return corporate_bonds.request_refresh("manual")

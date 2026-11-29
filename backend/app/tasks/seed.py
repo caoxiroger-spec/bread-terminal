@@ -74,3 +74,7 @@ def run_seed_if_needed() -> None:
     except Exception:
         # 数据库可能尚未就绪,静默
         logger.warning("seed skipped (db not ready?)")
+
+
+if __name__ == "__main__":
+    run_seed_if_needed()

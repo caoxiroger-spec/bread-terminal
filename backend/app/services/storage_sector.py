@@ -20,12 +20,13 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from urllib.parse import urljoin, urlparse, urlencode
 
+from app.config import settings
+
 import httpx
 from bs4 import BeautifulSoup
 
 log = logging.getLogger(__name__)
-ROOT = Path(__file__).resolve().parents[3]
-CACHE_PATH = ROOT / 'data' / 'storage_sector.json'
+CACHE_PATH = settings.resolved_data_dir() / 'storage_sector.json'
 LOCK = threading.RLock()
 MIN_INTERVAL = 90  # coalesces double-clicks/manual refresh; never queues concurrent runs
 _state: dict | None = None
