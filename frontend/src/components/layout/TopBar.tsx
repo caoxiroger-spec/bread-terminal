@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, Bell, Settings, Menu, X } from "lucide-react";
 import api from "@/services/api";
-import { usePolling } from "@/hooks/usePolling";
+import { usePolling, type PollingTick } from "@/hooks/usePolling";
 import { setDefaultTicker } from "@/utils/ticker";
 import type { SearchResult } from "@/types";
 
@@ -34,7 +34,7 @@ export default function TopBar() {
   const money = (value: number | null | undefined) => (
     value == null || !Number.isFinite(Number(value)) ? "—" : Number(value).toFixed(2)
   );
-  const loadNotifications = useCallback(async () => {
+  const loadNotifications = useCallback(async ({ isStale }: PollingTick) => {
     try {
       const data = await api.get<{
         prices: {id: number; ticker: string; price: number; valuation_price: number | null;
@@ -43,6 +43,7 @@ export default function TopBar() {
         alerts: {id: number; ticker: string; condition: string; target: number;
           current_price: number | null; quote_currency?: string}[];
       }>("/system/notifications");
+      if (isStale()) return;
       const prices = data.prices ?? [];
       const news = data.news ?? [];
       const alerts = data.alerts ?? [];

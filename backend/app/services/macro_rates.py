@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-import time
+import threading
 from datetime import date, datetime, timezone
 from xml.etree import ElementTree as ET
 
@@ -43,13 +43,16 @@ RANGE = re.compile(
 )
 
 _CACHE_KEYS: set[str] = set()
+_CACHE_KEYS_LOCK = threading.Lock()
 
 
 class _LegacyCache(dict):
     def clear(self) -> None:
-        for key in list(_CACHE_KEYS):
+        with _CACHE_KEYS_LOCK:
+            keys = list(_CACHE_KEYS)
+            _CACHE_KEYS.clear()
+        for key in keys:
             rate_cache.delete(key)
-        _CACHE_KEYS.clear()
         super().clear()
 
 
@@ -58,8 +61,8 @@ _cache: dict = _LegacyCache()
 
 def _store_macro(key: str, payload: dict) -> dict:
     rate_cache.set(key, payload, TTL_SECONDS)
-    _CACHE_KEYS.add(key)
-    _cache[key] = {"at": time.monotonic(), "payload": payload}
+    with _CACHE_KEYS_LOCK:
+        _CACHE_KEYS.add(key)
     return payload
 # Tests may replace this hook. Do not bind a live engine at import time.
 fetch = None

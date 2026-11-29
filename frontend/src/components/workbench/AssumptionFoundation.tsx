@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { usePolling } from "@/hooks/usePolling";
+import { usePolling, type PollingTick } from "@/hooks/usePolling";
 import { Calculation, Cases, CaseName, Cell, Edit, Workbook, request } from "./types";
 import NumberInput from "./NumberInput";
 import styles from "./foundation.module.css";
@@ -23,12 +23,14 @@ export default function AssumptionFoundation({ document, cases, calculation, sce
     request<Calculation>(`/${document.ticker}/calculate`, {cases: document.cases}).then(value => {if (live) setSaved(value);}).catch(() => {if (live) setSaved(null);});
     return () => {live = false;};
   }, [document.ticker, document.revision]);
-  const loadFoundation = useCallback(async () => {
+  const loadFoundation = useCallback(async ({ isStale }: PollingTick) => {
     try {
       const result = await request<Foundation>(`/${document.ticker}/foundation`);
+      if (isStale()) return;
       setData(result);
       setError("");
     } catch (e) {
+      if (isStale()) return;
       setError(e instanceof Error ? e.message : "宏观数据不可用");
     }
   }, [document.ticker, document.revision]);

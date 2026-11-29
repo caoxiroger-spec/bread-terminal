@@ -162,8 +162,8 @@ def create_export_job(
         "x_summary": x_summary,
     }
     with _LOCK:
-        _purge_jobs()
         _JOBS[job["file_id"]] = job
+        _purge_jobs()
     _EXECUTOR.submit(_run, job["file_id"], payload)
     return job["file_id"]
 

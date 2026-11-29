@@ -171,6 +171,31 @@ def test_excel_caps_completed_jobs_at_one_hundred():
         excel_service._JOBS.clear()
 
 
+def test_excel_insert_then_purge_keeps_new_job_at_cap():
+    with excel_service._LOCK:
+        excel_service._JOBS.clear()
+        now = datetime.now().isoformat()
+        for index in range(100):
+            file_id = f"job-{index:03d}"
+            excel_service._JOBS[file_id] = {
+                "file_id": file_id,
+                "status": "completed",
+                "created_at": now,
+                "result": None,
+            }
+        excel_service._JOBS["job-new"] = {
+            "file_id": "job-new",
+            "status": "pending",
+            "created_at": datetime.now().isoformat(),
+            "result": None,
+        }
+        excel_service._purge_jobs()
+        assert len(excel_service._JOBS) == 100
+        assert "job-new" in excel_service._JOBS
+        assert "job-000" not in excel_service._JOBS
+        excel_service._JOBS.clear()
+
+
 def test_workbook_calculations_are_lru_capped_at_64():
     source = {"calculations": {}}
     cache_map = workspace.bind_calculation_cache(source)

@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { usePolling } from "@/hooks/usePolling";
+import { usePolling, type PollingTick } from "@/hooks/usePolling";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Save, Download, RotateCcw, RefreshCw, Bell, FileSpreadsheet, Plus, X, MessageSquareText } from "lucide-react";
 import { ResponsiveContainer, BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip, Cell as ChartCell, ReferenceLine } from "recharts";
@@ -34,7 +34,11 @@ export default function Workbench() {
   const [remoteChanged, setRemoteChanged] = useState(false);
   const [mergeConflicts, setMergeConflicts] = useState<{scenario: CaseName; key: string; mine?: Edit; theirs?: Edit}[]>([]);
   const generation = useRef(0), calculationId = useRef(0), latestCases = useRef(cases);
+  const dirtyRef = useRef(dirty);
+  const documentRef = useRef(document);
   latestCases.current = cases;
+  dirtyRef.current = dirty;
+  documentRef.current = document;
   const currency = pool.find((item) => item.ticker === ticker)?.currency || "USD";
   useEffect(() => { request<typeof pool>("").then(setPool).catch((e) => setError(e.message)); }, []);
   useEffect(() => {
@@ -57,17 +61,22 @@ export default function Workbench() {
     }, 300);
     return () => { clearTimeout(timer); ++calculationId.current; };
   }, [cases, document?.ticker, ticker]);
-  const loadQuote = useCallback(async () => {
+  const loadQuote = useCallback(async ({ isStale, signal }: PollingTick) => {
     try {
       const url = `/api/workbooks/${ticker}/quote?currency=${currency}`;
-      const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      const timeout = AbortSignal.timeout(15000);
+      const response = await fetch(url, {
+        signal: typeof AbortSignal.any === "function" ? AbortSignal.any([signal, timeout]) : timeout,
+      });
       if (!response.ok) throw new Error(`行情请求失败 (${response.status})`);
       const data = await response.json();
+      if (isStale()) return;
       if (!data.data_available || data.is_demo) throw new Error("真实行情不可用");
       setQuote(data);
       setQuoteAt(new Date().toLocaleTimeString());
       setQuoteError(data.quote_error || "");
     } catch (e) {
+      if (isStale() || (e instanceof DOMException && e.name === "AbortError")) return;
       setQuoteError(e instanceof Error ? e.message : "行情不可用");
     }
   }, [ticker, currency]);
@@ -89,27 +98,29 @@ export default function Workbench() {
     window.addEventListener("beforeunload", prevent); window.addEventListener("click", navigation, true);
     return () => {window.removeEventListener("beforeunload", prevent); window.removeEventListener("click", navigation, true);};
   }, [dirty, ticker]);
-  const checkStatus = useCallback(async () => {
-    if (!document) {
+  const checkStatus = useCallback(async ({ isStale }: PollingTick) => {
+    const current = documentRef.current;
+    if (!current) {
       return;
     }
     try {
       const status = await request<{revision: number; source_fingerprint_current: string}>(
         `/${ticker}/status`,
       );
-      const revisionChanged = status.revision !== document.revision;
+      if (isStale()) return;
+      const revisionChanged = status.revision !== current.revision;
       const sourceChanged = (
-        status.source_fingerprint_current !== document.source_fingerprint_current
+        status.source_fingerprint_current !== current.source_fingerprint_current
       );
       if (revisionChanged || sourceChanged) {
-        if (dirty) setRemoteChanged(true);
+        if (dirtyRef.current) setRemoteChanged(true);
         else setReload((n) => n + 1);
       }
     } catch {
       /* Existing values remain visible during status outages. */
     }
-  }, [ticker, document?.revision, document?.source_fingerprint_current, dirty]);
-  usePolling(checkStatus, 15_000, Boolean(document));
+  }, [ticker]);
+  usePolling(checkStatus, 15_000, Boolean(document), { immediate: false });
   useEffect(() => {
     if (view !== "history") return;
     let live = true;
