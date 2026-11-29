@@ -8,6 +8,8 @@ from xml.etree import ElementTree as ET
 
 import httpx
 
+from app.services import cache as rate_cache
+
 USER_AGENT = "Bread-terminal/1.0 (research; local terminal)"
 FRED_CSV = "https://fred.stlouisfed.org/graph/fredgraph.csv?id={series_id}"
 FOMC_RSS = "https://www.federalreserve.gov/feeds/press_monetary.xml"
@@ -40,7 +42,25 @@ RANGE = re.compile(
     re.I,
 )
 
-_cache: dict = {}
+_CACHE_KEYS: set[str] = set()
+
+
+class _LegacyCache(dict):
+    def clear(self) -> None:
+        for key in list(_CACHE_KEYS):
+            rate_cache.delete(key)
+        _CACHE_KEYS.clear()
+        super().clear()
+
+
+_cache: dict = _LegacyCache()
+
+
+def _store_macro(key: str, payload: dict) -> dict:
+    rate_cache.set(key, payload, TTL_SECONDS)
+    _CACHE_KEYS.add(key)
+    _cache[key] = {"at": time.monotonic(), "payload": payload}
+    return payload
 # Tests may replace this hook. Do not bind a live engine at import time.
 fetch = None
 
@@ -306,9 +326,11 @@ def load_statement_decision(item: dict) -> dict:
 
 
 def get_events(refresh: bool = False, limit: int = 8) -> dict:
-    cached = _cache.get("events")
-    if cached and not refresh and time.monotonic() - cached["at"] < TTL_SECONDS:
-        return cached["payload"]
+    key = "macro_rates:events"
+    if not refresh:
+        cached = rate_cache.get(key)
+        if cached is not None:
+            return cached
     try:
         items = [load_statement_decision(item) for item in parse_fomc_rss(_get(FOMC_RSS))[:limit]]
         payload = {
@@ -324,16 +346,16 @@ def get_events(refresh: bool = False, limit: int = 8) -> dict:
             "error": f"数据不可用：FOMC 新闻稿 ({type(exc).__name__})",
             "retrieved_at": datetime.now(timezone.utc).isoformat(),
         }
-    _cache["events"] = {"at": time.monotonic(), "payload": payload}
-    return payload
+    return _store_macro(key, payload)
 
 
 def get_rates(currency: str = "USD", refresh: bool = False) -> dict:
     currency = (currency or "USD").upper()
-    cache_key = f"rates:{currency}"
-    cached = _cache.get(cache_key)
-    if cached and not refresh and time.monotonic() - cached["at"] < TTL_SECONDS:
-        return cached["payload"]
+    key = f"macro_rates:rates:{currency}"
+    if not refresh:
+        cached = rate_cache.get(key)
+        if cached is not None:
+            return cached
     ust = _ust10y()
     fed = _fed_funds()
     domestic = china_10y() if currency == "CNY" else None
@@ -350,8 +372,7 @@ def get_rates(currency: str = "USD", refresh: bool = False) -> dict:
         payload["error"] = "数据不可用：人民币模型缺少中国国债收益率，未套用美债"
     elif ust.get("error") and currency != "CNY":
         payload["error"] = ust["error"]
-    _cache[cache_key] = {"at": time.monotonic(), "payload": payload}
-    return payload
+    return _store_macro(key, payload)
 
 
 def _gap(producer, cell_key_name, reason, currency, revision, evidence=None):

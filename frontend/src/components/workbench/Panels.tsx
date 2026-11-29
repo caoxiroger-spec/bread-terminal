@@ -1,19 +1,32 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePolling } from "@/hooks/usePolling";
 import { RefreshCw, FileDown, ExternalLink, Save, Pencil, X } from "lucide-react";
 import { Calculation, CaseName, formatted, request } from "./types";
 import styles from "./workbench.module.css";
 
 function useData<T>(path: string, polling = false) {
   const [data, setData] = useState<T | null>(null), [error, setError] = useState("");
+  const load = useCallback(async () => {
+    try {
+      const value = await request<T>(path);
+      setData(value);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "数据不可用");
+    }
+  }, [path]);
   useEffect(() => {
-    let live = true, timer: ReturnType<typeof setTimeout>; setData(null); setError("");
-    const load = async () => {
-      try { const value = await request<T>(path); if (live) { setData(value); setError(""); } }
-      catch (e) { if (live) setError(e instanceof Error ? e.message : "数据不可用"); }
-      finally { if (live && polling) timer = setTimeout(load, 15000); }
-    }; load(); return () => { live = false; clearTimeout(timer); };
-  }, [path, polling]);
+    setData(null);
+    setError("");
+  }, [path]);
+  useEffect(() => {
+    if (polling) {
+      return;
+    }
+    void load();
+  }, [load, polling]);
+  usePolling(load, 15_000, polling);
   return { data, error };
 }
 type PoolRow = { ticker: string; currency?: string; quote_currency?: string; price?: number; valuation_price?: number; base?: number; bear?: number; bull?: number; below_base?: boolean; revision?: number; updated_at?: string; wacc?: number; pe_ratio?: number; error?: string };

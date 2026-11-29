@@ -11,6 +11,8 @@ from typing import Any, Dict, List
 import httpx
 from fastapi import APIRouter
 
+from app.services import cache
+
 router = APIRouter(prefix="/market", tags=["market"])
 
 # 指数清单(symbol → 显示名 / 区域)
@@ -25,8 +27,8 @@ _INDICES = [
 
 # Yahoo Finance quote endpoint(无需 key,公开接口)
 _YAHOO_QUOTE_URL = "https://query1.finance.yahoo.com/v7/finance/quote"
-_CACHE: Dict[str, Any] = {"data": None, "ts": 0.0}
-_CACHE_TTL = 30.0  # 30 秒缓存
+_MARKET_CACHE_KEY = "market:indices"
+_CACHE_TTL = 30  # 30 秒缓存
 
 
 def _fetch_tencent_quotes(symbols: List[str]) -> Dict[str, Dict[str, Any]]:
@@ -130,16 +132,8 @@ def _fallback_yf(symbols: List[str]) -> Dict[str, Dict[str, Any]]:
         return {}
 
 
-@router.get("/indices")
-def get_market_indices():
-    """返回主要指数实时报价(带 30s 内存缓存)。
-
-    数据源优先级:腾讯财经 → Yahoo Finance → yfinance
-    """
+def _load_market_indices() -> Dict[str, Any]:
     now = time.time()
-    if _CACHE["data"] is not None and (now - _CACHE["ts"]) < _CACHE_TTL:
-        return _CACHE["data"]
-
     # 1) 主源:腾讯财经(按腾讯代码查询,结果按标准代码 .INX/.IXIC 索引)
     tc_symbols = [i["tencent"] for i in _INDICES]
     quotes = _fetch_tencent_quotes(tc_symbols)
@@ -186,6 +180,17 @@ def get_market_indices():
         "retrieved_at": now,
         "source": used_source,
     }
-    _CACHE["data"] = payload
-    _CACHE["ts"] = now
     return payload
+
+
+@router.get("/indices")
+def get_market_indices():
+    """返回主要指数实时报价(带 30s 内存缓存)。
+
+    数据源优先级:腾讯财经 → Yahoo Finance → yfinance
+    """
+    payload = cache.get_or_set(_MARKET_CACHE_KEY, _CACHE_TTL, _load_market_indices)
+    return {
+        **payload,
+        "indices": [dict(item) for item in payload.get("indices") or []],
+    }

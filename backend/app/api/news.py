@@ -15,12 +15,12 @@ import httpx
 from fastapi import APIRouter, Query
 
 from app.config import settings
+from app.services import cache
 from app.services.stock_news_service import plain_text, _date
 
 router = APIRouter(prefix="/news", tags=["news"])
 
-_CACHE: Dict[str, Any] = {"data": None, "ts": 0.0, "q": None}
-_CACHE_TTL = 60.0  # 1 分钟缓存
+_CACHE_TTL = 60  # 1 分钟缓存
 
 _BASE = "https://newsapi.org/v2/everything"
 
@@ -119,30 +119,19 @@ def _fetch_google_news(query: str, page_size: int) -> List[Dict[str, Any]]:
     return sorted(out, key=lambda item: item["published_at"], reverse=True)[:page_size]
 
 
-@router.get("/macro")
-def get_macro_news(
-    q: Optional[str] = Query(None, description="自定义搜索 query"),
-    limit: int = Query(9, ge=1, le=30),
-    refresh: bool = False,
-):
-    """返回宏观/经济/市场相关的真实新闻列表。"""
+def _news_cache_key(query: str) -> str:
+    digest = hashlib.sha256(query.encode("utf-8")).hexdigest()
+    return f"news:macro:{digest}"
+
+
+def _load_macro_payload(query: str) -> Dict[str, Any]:
     now = time.time()
-    query = q or _DEFAULT_QUERY
-
-    if (
-        not refresh and _CACHE["data"] is not None
-        and (now - _CACHE["ts"]) < _CACHE_TTL
-        and _CACHE["q"] == query
-    ):
-        cached = _CACHE["data"]
-        return {**cached, "items": cached["items"][:limit], "cached": True}
-
     provider = "newsapi"
     items = _fetch_newsapi(query, 30)
     if not items:
         provider = "google_news_rss"
         items = _fetch_google_news(query, 30)
-    payload = {
+    return {
         "items": items,
         "data_available": len(items) > 0,
         "is_real": len(items) > 0,
@@ -152,7 +141,21 @@ def get_macro_news(
         "retrieved_at": now,
         "query": query,
     }
-    _CACHE["data"] = payload
-    _CACHE["ts"] = now
-    _CACHE["q"] = query
-    return {**payload, "items": items[:limit]}
+
+
+@router.get("/macro")
+def get_macro_news(
+    q: Optional[str] = Query(None, description="自定义搜索 query"),
+    limit: int = Query(9, ge=1, le=30),
+    refresh: bool = False,
+):
+    """返回宏观/经济/市场相关的真实新闻列表。"""
+    query = q or _DEFAULT_QUERY
+    cache_key = _news_cache_key(query)
+    cached = None if refresh else cache.get(cache_key)
+    if cached is not None:
+        items = list(cached.get("items") or [])[:limit]
+        return {**cached, "items": items, "cached": True}
+    payload = _load_macro_payload(query)
+    cache.set(cache_key, payload, _CACHE_TTL)
+    return {**payload, "items": list(payload.get("items") or [])[:limit]}

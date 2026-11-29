@@ -6,6 +6,9 @@ from pathlib import Path
 
 from app.config import settings
 from app.services import ai_service
+from app.services import alert_service
+from app.services import workbook_monitor
+from app.services import workbook_news_monitor
 
 router = APIRouter(prefix="/system", tags=["system"])
 
@@ -32,4 +35,14 @@ def get_providers():
         "llm_free_models": llm.get("free_models", []),
         "llm_supported_providers": llm.get("supported_providers", []),
         "sec_enabled": settings.sec_enabled,
+    }
+
+
+@router.get("/notifications")
+def get_notifications():
+    """Aggregate price, news, and alert events for the shared top-bar poll."""
+    return {
+        "prices": workbook_monitor.recent_events(),
+        "news": workbook_news_monitor.recent(),
+        "alerts": alert_service.recent_events(),
     }

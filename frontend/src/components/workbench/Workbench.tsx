@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { usePolling } from "@/hooks/usePolling";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Save, Download, RotateCcw, RefreshCw, Bell, FileSpreadsheet, Plus, X, MessageSquareText } from "lucide-react";
 import { ResponsiveContainer, BarChart, Bar, CartesianGrid, XAxis, YAxis, Tooltip, Cell as ChartCell, ReferenceLine } from "recharts";
@@ -56,21 +57,25 @@ export default function Workbench() {
     }, 300);
     return () => { clearTimeout(timer); ++calculationId.current; };
   }, [cases, document?.ticker, ticker]);
-  useEffect(() => {
-    let cancelled = false; let timer: ReturnType<typeof setTimeout>;
-    setQuote(null); setQuoteError("");
-    const load = async () => {
-      try {
-        const response = await fetch(`/api/workbooks/${ticker}/quote?currency=${currency}`, { signal: AbortSignal.timeout(15000) });
-        if (!response.ok) throw new Error(`行情请求失败 (${response.status})`);
-        const data = await response.json();
-        if (!data.data_available || data.is_demo) throw new Error("真实行情不可用");
-        if (!cancelled) { setQuote(data); setQuoteAt(new Date().toLocaleTimeString()); setQuoteError(data.quote_error || ""); }
-      } catch (e) { if (!cancelled) setQuoteError(e instanceof Error ? e.message : "行情不可用"); }
-      finally { if (!cancelled) timer = setTimeout(load, 15000); }
-    }; load();
-    return () => { cancelled = true; clearTimeout(timer); };
+  const loadQuote = useCallback(async () => {
+    try {
+      const url = `/api/workbooks/${ticker}/quote?currency=${currency}`;
+      const response = await fetch(url, { signal: AbortSignal.timeout(15000) });
+      if (!response.ok) throw new Error(`行情请求失败 (${response.status})`);
+      const data = await response.json();
+      if (!data.data_available || data.is_demo) throw new Error("真实行情不可用");
+      setQuote(data);
+      setQuoteAt(new Date().toLocaleTimeString());
+      setQuoteError(data.quote_error || "");
+    } catch (e) {
+      setQuoteError(e instanceof Error ? e.message : "行情不可用");
+    }
   }, [ticker, currency]);
+  useEffect(() => {
+    setQuote(null);
+    setQuoteError("");
+  }, [ticker, currency]);
+  usePolling(loadQuote, 15_000, true);
   useEffect(() => {
     if (!dirty) return;
     const prevent = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ""; };
@@ -84,20 +89,27 @@ export default function Workbench() {
     window.addEventListener("beforeunload", prevent); window.addEventListener("click", navigation, true);
     return () => {window.removeEventListener("beforeunload", prevent); window.removeEventListener("click", navigation, true);};
   }, [dirty, ticker]);
-  useEffect(() => {
-    if (!document) return;
-    let live = true, timer: ReturnType<typeof setTimeout>;
-    const check = async () => {
-      try {
-        const status = await request<{revision: number; source_fingerprint_current: string}>(`/${ticker}/status`);
-        if (live && (status.revision !== document.revision || status.source_fingerprint_current !== document.source_fingerprint_current)) {
-          if (dirty) setRemoteChanged(true);
-          else setReload(n => n + 1);
-        }
-      } catch { /* Existing values remain visible during status outages. */ }
-      finally {if(live) timer = setTimeout(check, 15000);}
-    }; timer = setTimeout(check, 15000); return () => {live = false; clearTimeout(timer);};
+  const checkStatus = useCallback(async () => {
+    if (!document) {
+      return;
+    }
+    try {
+      const status = await request<{revision: number; source_fingerprint_current: string}>(
+        `/${ticker}/status`,
+      );
+      const revisionChanged = status.revision !== document.revision;
+      const sourceChanged = (
+        status.source_fingerprint_current !== document.source_fingerprint_current
+      );
+      if (revisionChanged || sourceChanged) {
+        if (dirty) setRemoteChanged(true);
+        else setReload((n) => n + 1);
+      }
+    } catch {
+      /* Existing values remain visible during status outages. */
+    }
   }, [ticker, document?.revision, document?.source_fingerprint_current, dirty]);
+  usePolling(checkStatus, 15_000, Boolean(document));
   useEffect(() => {
     if (view !== "history") return;
     let live = true;

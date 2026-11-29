@@ -45,15 +45,19 @@ _lock = threading.Lock()
 _key_locks: Dict[str, threading.Lock] = {}
 _locks_guard = threading.Lock()
 
-# Redis 客户端(懒加载,失败后不再重试)
+# Redis 客户端(懒加载;失败后 60 秒再探测一次,不是永久熔断)
+_REDIS_RETRY_SECONDS = 60
 _client: Optional[redis.Redis] = None
-_redis_checked = False
+_redis_checked_at: float = 0.0
 
 
 def get_client() -> Optional[redis.Redis]:
-    global _client, _redis_checked
-    if _redis_checked:
+    global _client, _redis_checked_at
+    if _client is not None:
         return _client
+    now = time.monotonic()
+    if _redis_checked_at and now - _redis_checked_at < _REDIS_RETRY_SECONDS:
+        return None
     try:
         # 短超时:Redis 不可用时快速降级,避免每次请求挂起数秒
         c = redis.Redis.from_url(
@@ -66,8 +70,12 @@ def get_client() -> Optional[redis.Redis]:
         _client = c
     except Exception:
         _client = None
-    _redis_checked = True
+    _redis_checked_at = now
     return _client
+
+
+# Stable alias so tests can exercise the real probe when get_client is stubbed.
+_get_client_impl = get_client
 
 
 def _file_path(key: str) -> str:
@@ -201,7 +209,8 @@ def get_or_set(key: str, ttl: int, fetch: Callable[[], Any]) -> Any:
         if hit is not None:
             return hit
         value = fetch()
-        set(key, value, ttl)
+        if value is not None:
+            set(key, value, ttl)
         return value
 
 

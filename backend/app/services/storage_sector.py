@@ -30,6 +30,7 @@ CACHE_PATH = settings.resolved_data_dir() / 'storage_sector.json'
 LOCK = threading.RLock()
 MIN_INTERVAL = 90  # coalesces double-clicks/manual refresh; never queues concurrent runs
 _state: dict | None = None
+_aggregate: dict | None = None
 _running = False
 _stop = threading.Event()
 
@@ -361,6 +362,90 @@ def collect(source):
         return result
 
 
+
+def _price_is_stale(price: dict) -> bool:
+    try:
+        quoted = datetime.fromisoformat(price["quoted_at"])
+        age = (datetime.now(timezone.utc) - quoted).total_seconds() / 86400
+        limits = {"daily": 3, "weekly": 10, "monthly": 40}
+        return age > limits.get(price.get("cadence", "daily"), 3)
+    except (ValueError, TypeError, KeyError):
+        return True
+
+
+def _compute_aggregate(state: dict) -> dict:
+    prices = []
+    events = []
+    statuses = []
+    for source in state["sources"].values():
+        prices.extend(source.get("data", {}).get("prices", []))
+        events.extend(source.get("data", {}).get("events", []))
+        statuses.append({k: v for k, v in source.items() if k != "data"})
+    unique = {}
+    def event_rank(event):
+        official = event["evidence"].startswith(("官方", "SEC"))
+        published = bool(event.get("published_at"))
+        body_len = len(event.get("body", ""))
+        return (official, published, body_len)
+    for event in sorted(events, key=event_rank, reverse=True):
+        title = re.sub(r"\s+[-–—]\s+[^-–—]{1,35}$", "", event["title"])
+        identity = (
+            re.sub(r"[\W_]+", "", title.lower()),
+            event["category"],
+            event.get("metric"),
+            event.get("report_period"),
+            event.get("value"),
+        )
+        if identity not in unique:
+            unique[identity] = event
+    events = sorted(
+        unique.values(),
+        key=lambda event: event.get("published_at") or "",
+        reverse=True,
+    )
+    configured = {source["id"]: source for source in sources()}
+    for ident, source in configured.items():
+        if ident not in state["sources"]:
+            statuses.append({
+                **{k: v for k, v in source.items() if k != "parser"},
+                "status": "等待首次更新",
+                "last_success": None,
+            })
+    return {
+        "meta": {k: v for k, v in state.items() if k not in ("sources", "history")},
+        "prices": [dict(price) for price in prices],
+        "events": [dict(event) for event in events],
+        "sources": [dict(status) for status in statuses],
+        "history_count": len(state["history"]),
+        "universe": [dict(stage=s, ticker=t, name=n) for s, t, n in UNIVERSE],
+        "coverage": {
+            "prices": len(prices),
+            "events": len(events),
+            "sources": len(statuses),
+            "successful_sources": sum(bool(s.get("last_success")) for s in statuses),
+        },
+        "limitations": [
+            "公开源聚合，不是全市场法定公告全集；A股/台股/韩股/日股交易所公告尚未完整接入。公司观察名单不代表已接入其官方公告。",
+            "已接入CFM公开UFS部分合约报价及服务器DRAM月度合约趋势参考；DRAM/NAND完整连续合约价单未获授权；机构合约新闻只是观点摘要。HBM没有可核验的每日连续公开现货价单，仅跟踪供需、认证和合同原文。",
+            "来源独立失败，保留成功缓存。源报价时间与采集时间分开；日频超过3天、周频超过10天、月频超过40天标旧报价，未注明日期不冒充实时。",
+            "指引仅展示官方原文中明确前瞻段落；没有就留空。XBRL是GAAP实际业绩，累计期不等于单季，货币/单位保持原值。",
+            "新闻线索可能含分析、传闻或转载，须点原文核验；无LLM、无付费数据、无模型假设自动写入。仅供本地研究，数据版权归原来源，批量再分发须另行获许可。",
+        ],
+    }
+
+
+def _remember_state(state: dict) -> None:
+    global _state, _aggregate
+    _state = state
+    _aggregate = _compute_aggregate(state)
+
+
+def _refresh_aggregate() -> None:
+    global _aggregate
+    if _state is not None:
+        _aggregate = _compute_aggregate(_state)
+
+
 def initial():
     return {'schema':1,'last_attempt':None,'last_success':None,'completed_at':None,'sources':{},'history':[],'last_error':None}
 
@@ -369,10 +454,12 @@ def load():
     global _state
     if _state is None:
         try:
-            _state=json.loads(CACHE_PATH.read_text())
-            if _state.get('schema')!=1: _state=initial()
+            loaded=json.loads(CACHE_PATH.read_text())
+            if loaded.get('schema')!=1:
+                loaded=initial()
         except (OSError,ValueError):
-            _state=initial()
+            loaded=initial()
+        _remember_state(loaded)
     return _state
 
 
@@ -433,7 +520,7 @@ def refresh_worker():
                     row=merge_source(state['sources'].get(ident),source,error=exc,attempted=state['last_attempt'])
                 state['sources'][ident]=row
                 with LOCK:
-                    _state=copy.deepcopy(state)
+                    _remember_state(copy.deepcopy(state))
         retried={src['id'] for src in sources() if state['sources'].get(src['id'],{}).get('status','').startswith('失败')}
         if retried and not _stop.is_set():
             with ThreadPoolExecutor(max_workers=3, thread_name_prefix='memory-retry') as pool:
@@ -447,7 +534,7 @@ def refresh_worker():
                         row=merge_source(state['sources'].get(ident),source,error=exc,attempted=state['last_attempt'])
                     state['sources'][ident]=row
                     with LOCK:
-                        _state=copy.deepcopy(state)
+                        _remember_state(copy.deepcopy(state))
         if successful:
             state['last_success']=now()
         state['completed_at']=now()
@@ -462,11 +549,12 @@ def refresh_worker():
         state['history']=state['history'][-6000:]
         persist(state)
         with LOCK:
-            _state=state
+            _remember_state(state)
     except Exception as exc:
         log.exception('Memory refresh failed')
         with LOCK:
             load()['last_error']=str(exc)[:240]
+            _refresh_aggregate()
     finally:
         with LOCK:
             _running=False
@@ -484,6 +572,7 @@ def request_refresh(reason='manual'):
             if elapsed<MIN_INTERVAL:
                 return {'accepted':False,'reason':f'{MIN_INTERVAL}秒防抖窗口内，保留最近更新'}
         state['last_attempt']=now();state['reason']=reason;state['last_error']=None
+        _refresh_aggregate()
         _running=True
         threading.Thread(target=refresh_worker,name='storage-refresh',daemon=True).start()
     return {'accepted':True,'reason':'后台更新已启动'}
@@ -491,35 +580,24 @@ def request_refresh(reason='manual'):
 
 def snapshot():
     with LOCK:
-        state=copy.deepcopy(load());running=_running
-    prices=[];events=[];statuses=[]
-    for s in state['sources'].values():
-        prices.extend(s.get('data',{}).get('prices',[]));events.extend(s.get('data',{}).get('events',[]))
-        statuses.append({k:v for k,v in s.items() if k!='data'})
-    # Dedup syndications by normalized title + category, canonical originals win.
-    unique={}
-    for e in sorted(events,key=lambda e:(e['evidence'].startswith(('官方','SEC')), bool(e.get('published_at')),len(e.get('body',''))),reverse=True):
-        title=re.sub(r'\s+[-–—]\s+[^-–—]{1,35}$','',e['title'])
-        identity=(re.sub(r'[\W_]+','',title.lower()),e['category'],e.get('metric'),e.get('report_period'),e.get('value'))
-        if identity not in unique: unique[identity]=e
-    events=sorted(unique.values(),key=lambda e:e.get('published_at') or '',reverse=True)
-    for p in prices:
-        try:
-            age=(datetime.now(timezone.utc)-datetime.fromisoformat(p['quoted_at'])).total_seconds()/86400
-            p['stale']=age>{'daily':3,'weekly':10,'monthly':40}.get(p.get('cadence','daily'),3)
-        except (ValueError,TypeError):
-            p['stale']=True
-    configured={s['id']:s for s in sources()}
-    for ident,s in configured.items():
-        if ident not in state['sources']:
-            statuses.append({**{k:v for k,v in s.items() if k!='parser'},'status':'等待首次更新','last_success':None})
-    return {**{k:v for k,v in state.items() if k not in ('sources','history')},'updating':running,
-            'prices':prices,'events':events,'sources':statuses,'history_count':len(state['history']),
-            'universe':[dict(stage=s,ticker=t,name=n) for s,t,n in UNIVERSE],
-            'coverage':dict(prices=len(prices),events=len(events),sources=len(statuses),successful_sources=sum(bool(s.get('last_success')) for s in statuses)),
-            'limitations':[
-                '公开源聚合，不是全市场法定公告全集；A股/台股/韩股/日股交易所公告尚未完整接入。公司观察名单不代表已接入其官方公告。',
-                '已接入CFM公开UFS部分合约报价及服务器DRAM月度合约趋势参考；DRAM/NAND完整连续合约价单未获授权；机构合约新闻只是观点摘要。HBM没有可核验的每日连续公开现货价单，仅跟踪供需、认证和合同原文。',
-                '来源独立失败，保留成功缓存。源报价时间与采集时间分开；日频超过3天、周频超过10天、月频超过40天标旧报价，未注明日期不冒充实时。',
-                '指引仅展示官方原文中明确前瞻段落；没有就留空。XBRL是GAAP实际业绩，累计期不等于单季，货币/单位保持原值。',
-                '新闻线索可能含分析、传闻或转载，须点原文核验；无LLM、无付费数据、无模型假设自动写入。仅供本地研究，数据版权归原来源，批量再分发须另行获许可。']}
+        load()
+        if _aggregate is None:
+            _remember_state(_state or initial())
+        running = _running
+        aggregate = _aggregate
+    prices = []
+    for raw in aggregate["prices"]:
+        item = dict(raw)
+        item["stale"] = _price_is_stale(raw)
+        prices.append(item)
+    return {
+        **aggregate["meta"],
+        "updating": running,
+        "prices": prices,
+        "events": [dict(event) for event in aggregate["events"]],
+        "sources": [dict(status) for status in aggregate["sources"]],
+        "history_count": aggregate["history_count"],
+        "universe": [dict(item) for item in aggregate["universe"]],
+        "coverage": dict(aggregate["coverage"]),
+        "limitations": list(aggregate["limitations"]),
+    }

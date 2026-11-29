@@ -7,6 +7,7 @@ import math
 import re
 import threading
 import time
+from collections import OrderedDict
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -25,6 +26,7 @@ from app.services import excel_model_service
 from app.services.workbook_ratios import calculate_ratios
 
 CASES = ("bear", "base", "bull")
+CALCULATION_CACHE_LIMIT = 64
 metadata = Base.metadata
 documents = workbook_models.workbook_workspaces
 history = workbook_models.workbook_workspace_history
@@ -130,7 +132,8 @@ def template(ticker):
         wb.close()
         result = {"stamp": stamp, "path": path, "bytes": content, "roles": roles,
                   "fingerprint": hashlib.sha256(content).hexdigest(), "cells": cells, "sheets": sheets,
-                  "formula_engine": None, "calculations": {}, "lock": threading.RLock(), "registration": registered_model}
+                  "formula_engine": None, "calculations": OrderedDict(),
+                  "lock": threading.RLock(), "registration": registered_model}
         _templates[ticker] = result
         return result
 
@@ -223,6 +226,25 @@ def _scalar(value):
         return None
 
 
+
+def bind_calculation_cache(source):
+    """Ensure source calculations is an OrderedDict LRU with cap 64."""
+    current = source.get("calculations")
+    if not isinstance(current, OrderedDict):
+        current = OrderedDict(current or {})
+        source["calculations"] = current
+    return current
+
+
+def remember_calculation(cache, signature, result):
+    """Insert or refresh one calculation and evict the oldest entry over 64."""
+    cache[signature] = result
+    cache.move_to_end(signature)
+    if len(cache) > CALCULATION_CACHE_LIMIT:
+        cache.popitem(last=False)
+    return result
+
+
 def calculate(ticker, cases=None):
     source = template(ticker)
     cases = cases if cases is not None else get_document(ticker)["cases"]
@@ -230,7 +252,7 @@ def calculate(ticker, cases=None):
     started = time.perf_counter()
     results = {}
     with source["lock"]:
-        duplicate = source["calculations"]
+        duplicate = bind_calculation_cache(source)
         if source["formula_engine"] is None:
             import formulas
             source["formula_engine"] = formulas.ExcelModel().loads(str(source["path"])).finish()
@@ -241,6 +263,7 @@ def calculate(ticker, cases=None):
             edits = cases[case]
             signature = tuple(sorted((key, edit["value"]) for key, edit in edits.items() if edit.get("value") is not None))
             if signature in duplicate:
+                duplicate.move_to_end(signature)
                 results[case] = duplicate[signature]
                 continue
             inputs = {}
@@ -277,9 +300,7 @@ def calculate(ticker, cases=None):
                 result["valid"] = False
                 result["missing_inputs"] = missing
                 result["metrics"] = {key: None for key in metrics}
-            results[case] = duplicate[signature] = result
-            if len(duplicate) > 100:
-                duplicate.pop(next(iter(duplicate)))
+            results[case] = remember_calculation(duplicate, signature, result)
     if source["stamp"] != (str(source["path"]), source["path"].stat().st_mtime_ns, source["path"].stat().st_size):
         raise Conflict("原工作簿在计算期间发生变化，请重新加载")
     return {"ticker": canonical(ticker), "cases": results, "source_fingerprint": source["fingerprint"],

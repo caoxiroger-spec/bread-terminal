@@ -18,6 +18,17 @@ _alert_thread = None
 _snapshots = {}
 _lock = threading.Lock()
 _filing_checks = {}
+_CORE_FIELDS = (
+    "ticker", "revision", "currency", "price", "quote_currency",
+    "valuation_price", "base", "bear", "bull", "below_base",
+    "last_valid_below", "source", "fx_rate", "error", "wacc",
+    "pe_ratio", "market_time",
+)
+
+
+def _core_fields(payload):
+    payload = payload or {}
+    return {name: payload.get(name) for name in _CORE_FIELDS}
 
 
 def quote(ticker, currency=None):
@@ -78,8 +89,12 @@ def process_model(model):
             connection.execute(insert(events).values(ticker=ticker, payload=snapshot))
         if previous is None:
             connection.execute(insert(states).values(ticker=ticker, payload=snapshot))
+        elif _core_fields(previous) != _core_fields(snapshot):
+            connection.execute(
+                update(states).where(states.c.ticker == ticker).values(payload=snapshot)
+            )
         else:
-            connection.execute(update(states).where(states.c.ticker == ticker).values(payload=snapshot))
+            snapshot = previous
     with _lock:
         _snapshots[ticker] = snapshot
     return snapshot
@@ -161,6 +176,9 @@ def start():
 
 def stop():
     _stop.set()
+    for worker in (_thread, _research_thread, _alert_thread):
+        if worker is not None and worker.is_alive():
+            worker.join(timeout=5)
 
 
 def overview():

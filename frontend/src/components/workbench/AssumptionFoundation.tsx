@@ -1,5 +1,6 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { usePolling } from "@/hooks/usePolling";
 import { Calculation, Cases, CaseName, Cell, Edit, Workbook, request } from "./types";
 import NumberInput from "./NumberInput";
 import styles from "./foundation.module.css";
@@ -22,12 +23,19 @@ export default function AssumptionFoundation({ document, cases, calculation, sce
     request<Calculation>(`/${document.ticker}/calculate`, {cases: document.cases}).then(value => {if (live) setSaved(value);}).catch(() => {if (live) setSaved(null);});
     return () => {live = false;};
   }, [document.ticker, document.revision]);
-  useEffect(() => {
-    let live = true;
-    const load = async () => {try {const result = await request<Foundation>(`/${document.ticker}/foundation`); if (live) {setData(result); setError("");}} catch (e) {if (live) setError(e instanceof Error ? e.message : "宏观数据不可用");}};
-    setData(null); void load(); const timer = setInterval(load, 60000);
-    return () => {live = false; clearInterval(timer);};
+  const loadFoundation = useCallback(async () => {
+    try {
+      const result = await request<Foundation>(`/${document.ticker}/foundation`);
+      setData(result);
+      setError("");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "宏观数据不可用");
+    }
   }, [document.ticker, document.revision]);
+  useEffect(() => {
+    setData(null);
+  }, [document.ticker, document.revision]);
+  usePolling(loadFoundation, 60_000, true);
   const refresh = async () => {setBusy(true); try {setData(await request<Foundation>(`/${document.ticker}/foundation?refresh=true`)); setError("");} catch(e) {setError(e instanceof Error ? e.message : "刷新失败，保留上次数据");} finally {setBusy(false);}};
   const dismiss = async (item: Suggestion) => {try {await request(`/${document.ticker}/suggestions/${item.suggestion_id}/dismiss`, {note: "假设基础条件：人工忽略"}); setData(previous => previous && ({...previous, items: previous.items.map(p => p.suggestion_id === item.suggestion_id ? {...p, status: "dismissed"} : p)}));} catch(e) {setError(e instanceof Error ? e.message : "忽略失败");}};
   const rf = currency === "USD" ? data?.rates?.ust10y : currency === "CNY" ? data?.rates?.china_10y : null;

@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Search, Bell, Settings, Menu, X } from "lucide-react";
 import api from "@/services/api";
+import { usePolling } from "@/hooks/usePolling";
 import { setDefaultTicker } from "@/utils/ticker";
 import type { SearchResult } from "@/types";
 
@@ -22,35 +23,80 @@ export default function TopBar() {
   const [unread, setUnread] = useState(0);
   const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    let active = true, timer: ReturnType<typeof setTimeout>;
-    let seenPrice = Number(localStorage.getItem("bread.price-event-seen") || 0), seenNews = Number(localStorage.getItem("bread.news-event-seen") || 0), seenAlerts = Number(localStorage.getItem("bread.alert-event-seen") || 0);
-    const poll = async () => {
-      try {
-        const [prices, news, alerts] = await Promise.all([
-          api.get<{id: number; ticker: string; price: number; valuation_price: number; base: number; quote_currency: string; currency: string}[]>("/workbooks/monitor/events"),
-          api.get<{id: number; ticker: string; title: string}[]>("/workbooks/monitor/news-events"),
-          api.get<{id: number; ticker: string; condition: string; target: number; current_price: number | null; quote_currency?: string}[]>("/alerts/events").catch(() => [] as {id: number; ticker: string; condition: string; target: number; current_price: number | null; quote_currency?: string}[])
-        ]);
-        if (!active) return;
-        const newPrices = prices.filter(row => row.id > seenPrice), newNews = news.filter(row => row.id > seenNews), newAlerts = alerts.filter(row => row.id > seenAlerts);
-        setUnread(n => n + newPrices.length + newNews.length + newAlerts.length);
-        if (newAlerts.length) {const row = newAlerts[0]; setAlert({ticker: row.ticker, text: `价格预警触发：现价 ${row.current_price == null ? "—" : row.current_price.toFixed(2)} ${row.quote_currency || ""} ${row.condition === "above" ? "≥" : "≤"} 目标 ${row.target.toFixed(2)}`, view: "pool"});}
-        else if (newPrices.length) {const row = newPrices[0]; setAlert({ticker: row.ticker, text: `市价${row.quote_currency !== row.currency ? "折合" : ""} ${row.valuation_price.toFixed(2)} ${row.currency} 低于已保存 Base ${row.base.toFixed(2)} ${row.currency}`, view: "pool"});}
-        else if (newNews.length) {const row = newNews[0]; setAlert({ticker: row.ticker, text: `待评估重要信息：${row.title}`, view: "news"});}
-        seenPrice = Math.max(seenPrice, ...prices.map(row => row.id)); seenNews = Math.max(seenNews, ...news.map(row => row.id)); seenAlerts = Math.max(seenAlerts, ...alerts.map(row => row.id));
-        localStorage.setItem("bread.price-event-seen", String(seenPrice)); localStorage.setItem("bread.news-event-seen", String(seenNews)); localStorage.setItem("bread.alert-event-seen", String(seenAlerts));
-      } catch { /* Monitoring failure must not interrupt navigation. */ }
-      finally {if (active) timer = setTimeout(poll, 15000);}
-    }; poll(); return () => {active = false; clearTimeout(timer);};
+  const readSeen = (key: string) => (
+    typeof window === "undefined" ? 0 : Number(window.localStorage.getItem(key) || 0)
+  );
+  const seen = useRef({
+    price: readSeen("bread.price-event-seen"),
+    news: readSeen("bread.news-event-seen"),
+    alerts: readSeen("bread.alert-event-seen"),
+  });
+  const money = (value: number | null | undefined) => (
+    value == null || !Number.isFinite(Number(value)) ? "—" : Number(value).toFixed(2)
+  );
+  const loadNotifications = useCallback(async () => {
+    try {
+      const data = await api.get<{
+        prices: {id: number; ticker: string; price: number; valuation_price: number | null;
+          base: number | null; quote_currency: string; currency: string}[];
+        news: {id: number; ticker: string; title: string}[];
+        alerts: {id: number; ticker: string; condition: string; target: number;
+          current_price: number | null; quote_currency?: string}[];
+      }>("/system/notifications");
+      const prices = data.prices ?? [];
+      const news = data.news ?? [];
+      const alerts = data.alerts ?? [];
+      const newPrices = prices.filter((row) => row.id > seen.current.price);
+      const newNews = news.filter((row) => row.id > seen.current.news);
+      const newAlerts = alerts.filter((row) => row.id > seen.current.alerts);
+      setUnread((n) => n + newPrices.length + newNews.length + newAlerts.length);
+      if (newAlerts.length) {
+        const row = newAlerts[0];
+        const cmp = row.condition === "above" ? "≥" : "≤";
+        const price = money(row.current_price);
+        const target = money(row.target);
+        const unit = row.quote_currency || "";
+        setAlert({
+          ticker: row.ticker,
+          text: `价格预警触发：现价 ${price} ${unit} ${cmp} 目标 ${target}`,
+          view: "pool",
+        });
+      } else if (newPrices.length) {
+        const row = newPrices[0];
+        const fx = row.quote_currency !== row.currency ? "折合" : "";
+        const price = money(row.valuation_price);
+        const base = money(row.base);
+        setAlert({
+          ticker: row.ticker,
+          text: `市价${fx} ${price} ${row.currency} 低于已保存 Base ${base} ${row.currency}`,
+          view: "pool",
+        });
+      } else if (newNews.length) {
+        const row = newNews[0];
+        setAlert({ticker: row.ticker, text: `待评估重要信息：${row.title}`, view: "news"});
+      }
+      if (prices.length) seen.current.price = Math.max(seen.current.price, ...prices.map((row) => row.id));
+      if (news.length) seen.current.news = Math.max(seen.current.news, ...news.map((row) => row.id));
+      if (alerts.length) seen.current.alerts = Math.max(seen.current.alerts, ...alerts.map((row) => row.id));
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem("bread.price-event-seen", String(seen.current.price));
+        window.localStorage.setItem("bread.news-event-seen", String(seen.current.news));
+        window.localStorage.setItem("bread.alert-event-seen", String(seen.current.alerts));
+      }
+    } catch {
+      /* Monitoring failure must not interrupt navigation. */
+    }
   }, []);
-  useEffect(() => {
-    let active = true;
-    const load = () => api.get<{indices: IndexItem[]}>("/market/indices").then((data) => { if (active) setIndices(data.indices || []); }).catch(() => {});
-    load();
-    const timer = setInterval(load, 60000);
-    return () => { active = false; clearInterval(timer); };
+  usePolling(loadNotifications, 30_000, true);
+  const loadIndices = useCallback(async () => {
+    try {
+      const data = await api.get<{indices: IndexItem[]}>("/market/indices");
+      setIndices(data.indices || []);
+    } catch {
+      /* Index strip stays on the last successful payload. */
+    }
   }, []);
+  usePolling(loadIndices, 60_000, true);
   useEffect(() => {
     let active = true;
     setResults([]); setSelected(0); setError("");
