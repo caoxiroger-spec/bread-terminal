@@ -74,3 +74,7 @@ backend/_*.py
 backend/tmp_*.json
 frontend/dcf_test_out.txt
 frontend/package-lock.json
+
+# --- 本地备份与运行日志（不入库）---
+_preserved/
+logs/
