@@ -52,19 +52,18 @@ docker compose up       # 启动 Frontend+Backend+PostgreSQL+Redis+Celery
 .\scripts\run_frontend.ps1
 ```
 
-### 方式 C:桌面启动器(Windows,推荐)
+### 方式 C:桌面启动器
 
-项目自带零依赖桌面启动器(`launcher/`),双击桌面 **DCF-Terminal** 快捷方式即可:
+Windows 使用 `launcher/bread_terminal_app.py` 作为桌面入口，可用
+`launcher/Bread-terminal.spec` 打包为窗口应用（图标为 `launcher/bread.ico`）。
+它会拉起本机后端与前端，不会重建或关掉已经在运行的服务；窗口还使用
+`launcher/bread-icon.png`。
 
-```text
-launcher/
-├── make_cow_icon.py   # 纯标准库绘制「牛」图标 (cow.ico)
-└── cow_launcher.py    # tkinter 启动器:一键启动 后端+前端
-```
+macOS 使用 `mac-start/start.sh`。该脚本调用 `mac-start/supervise.py`，
+在独立会话中启动后端和 Next.js 前端，避免关闭桌面入口时把服务一起杀掉。
 
-功能:牛图标窗口、一键「启动全部 / 后端 / 前端」、实时日志、健康状态灯、
-前端就绪后自动打开浏览器、停止全部。图标由 `make_cow_icon.py` 程序化生成(无需 Pillow)。
-> 首次使用请先执行 `.\scripts\setup_local.ps1` 初始化 venv 与依赖;前端需已安装 Node.js。
+> Windows 首次使用请先执行 `.\scripts\setup_local.ps1` 初始化 venv 与依赖；
+> 前端需已安装 Node.js。macOS 可先执行 `make setup`。
 
 ### 方式 D:本地运行(Linux / macOS)
 
