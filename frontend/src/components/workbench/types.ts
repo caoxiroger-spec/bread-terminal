@@ -15,3 +15,40 @@ export function formatted(value: unknown, format = "") {
   if (typeof value !== "number") return String(value);
   return format.includes("%") ? `${(value * 100).toFixed(2)}%` : value.toLocaleString("en-US", { maximumFractionDigits: 4 });
 }
+
+/** Date/year Excel formats should not be forced to two decimal places. */
+export function isYearOrDateFormat(format: string) {
+  const stripped = format.replace(/\[[^\]]*\]/g, "").trim();
+  if (!stripped || /^general$/i.test(stripped) || stripped === "@") return false;
+  if (stripped.includes("%")) return false;
+  if (/[#0]/.test(stripped) && !/[ymdhs]/i.test(stripped)) return false;
+  return /yy|m{3,}|am\/pm|h:mm|ss/i.test(stripped) || /^y+$/i.test(stripped);
+}
+
+/** Display-only financial/forecast figures. Does not change stored precision. */
+export function formatFinancialNumber(value: unknown, format = "") {
+  if (value == null) return "—";
+  if (typeof value !== "number") return String(value);
+  if (!Number.isFinite(value)) return "—";
+  if (format.includes("%")) return `${(value * 100).toFixed(2)}%`;
+  if (isYearOrDateFormat(format)) return String(Math.trunc(value));
+  return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function formatFinancialInput(value: number | null) {
+  if (value == null || !Number.isFinite(value)) return "";
+  return value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+export function editNumericDisplay(value: number | null, percent: boolean) {
+  if (value == null || !Number.isFinite(value)) return "";
+  return String(Number((value * (percent ? 100 : 1)).toPrecision(12)));
+}
+
+export function parseNumericInput(text: string) {
+  const normalized = text.replace(/,/g, "").trim();
+  if (!normalized || normalized === "-" || normalized === "." || normalized === "-.") return null;
+  if (normalized.endsWith(".")) return null;
+  if (!/^-?(?:\d+\.?\d*|\.\d+)$/.test(normalized) || !Number.isFinite(Number(normalized))) return null;
+  return Number(normalized);
+}
