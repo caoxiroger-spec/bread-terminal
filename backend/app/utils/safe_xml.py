@@ -23,7 +23,8 @@ def _as_bytes(data: str | bytes) -> bytes:
     raise TypeError(f"XML payload must be str or bytes, got {type(data).__name__}")
 
 
-def fromstring(data: str | bytes, max_bytes: int = UNTRUSTED_MAX_BYTES) -> ET.Element:
+def validate_bytes(data: str | bytes, max_bytes: int = UNTRUSTED_MAX_BYTES) -> bytes:
+    """Reject oversized payloads and forbidden DTD/entity markup."""
     raw = _as_bytes(data)
     if max_bytes <= 0:
         raise UnsafeXmlError("XML size limit must be positive")
@@ -33,7 +34,13 @@ def fromstring(data: str | bytes, max_bytes: int = UNTRUSTED_MAX_BYTES) -> ET.El
         )
     if any(marker in raw.upper() for marker in _FORBIDDEN_MARKERS):
         raise UnsafeXmlError("XML payload contains a forbidden DOCTYPE or ENTITY")
+    return raw
+
+
+def fromstring(data: str | bytes, max_bytes: int = UNTRUSTED_MAX_BYTES) -> ET.Element:
+    validate_bytes(data, max_bytes=max_bytes)
     return ET.fromstring(data)
+
 
 def fromstring_workbook(data: str | bytes) -> ET.Element:
     """Parse local workbook XML with the relaxed size limit."""

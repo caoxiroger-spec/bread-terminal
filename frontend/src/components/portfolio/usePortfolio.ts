@@ -17,7 +17,19 @@ export function usePortfolio() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const ticket = useRef(0);
+  const booksRef = useRef<PlannedBook[]>([]);
+  const plansRef = useRef<ScenarioPlan[]>([]);
   const planned = books.find((book) => book.planId === activePlanId) ?? null;
+
+  const commitBooks = useCallback((next: PlannedBook[]) => {
+    booksRef.current = next;
+    setBooks(next);
+  }, []);
+
+  const commitPlans = useCallback((next: ScenarioPlan[]) => {
+    plansRef.current = next;
+    setPlans(next);
+  }, []);
 
   const reload = useCallback(async () => {
     const current = ++ticket.current;
@@ -26,11 +38,11 @@ export function usePortfolio() {
     ]);
     if (current !== ticket.current) return;
     setSnapshot(nextSnapshot);
-    setBooks(nextBooks);
-    setPlans(nextPlans);
+    commitBooks(nextBooks);
+    commitPlans(nextPlans);
     setActivePlanId(nextActive);
     setReady(true);
-  }, [repo]);
+  }, [commitBooks, commitPlans, repo]);
 
   useEffect(() => {
     let alive = true;
@@ -70,13 +82,13 @@ export function usePortfolio() {
       return false;
     }
     setSnapshot(result.value.snapshot);
-    setBooks(result.value.books);
-    setPlans(result.value.plans);
+    commitBooks(result.value.books);
+    commitPlans(result.value.plans);
     setActivePlanId(result.value.activePlanId);
     setError(null);
     setNotice("方案包已写入三份本地存储。每个方案仍使用自己的仓位。");
     return true;
-  }, [repo]);
+  }, [commitBooks, commitPlans, repo]);
 
   const loadSynthetic = useCallback(async () => {
     const current = ++ticket.current;
@@ -89,61 +101,55 @@ export function usePortfolio() {
     setNotice("已载入合成示例。这不是真实账户，也没有连接券商。");
   }, [repo]);
 
-  const savePlanned = useCallback(async (next: PlannedBook) => {
-    let previous: PlannedBook | undefined;
-    let existed = false;
-    setBooks((current) => {
-      const found = current.find((book) => book.planId === next.planId);
-      existed = found !== undefined;
-      previous = found;
-      return found
-        ? current.map((book) => book.planId === next.planId ? next : book)
-        : [...current, next];
-    });
+  const savePlanned = useCallback(async (next: PlannedBook): Promise<boolean> => {
+    const previous = booksRef.current.find((book) => book.planId === next.planId);
+    const existed = previous !== undefined;
+    const optimistic = existed
+      ? booksRef.current.map((book) => book.planId === next.planId ? next : book)
+      : [...booksRef.current, next];
+    commitBooks(optimistic);
     try {
       await repo.writeBook(next);
       setError(null);
+      return true;
     } catch (reason) {
-      setBooks((current) => {
-        const currentBook = current.find((book) => book.planId === next.planId);
-        if (currentBook !== next) return current;
-        if (existed) {
-          return current.map((book) => book === next ? previous as PlannedBook : book);
-        }
-        return current.filter((book) => book !== next);
-      });
+      const current = booksRef.current;
+      const currentBook = current.find((book) => book.planId === next.planId);
+      const rolledBack = currentBook !== next
+        ? current
+        : existed
+          ? current.map((book) => book === next ? previous as PlannedBook : book)
+          : current.filter((book) => book !== next);
+      commitBooks(rolledBack);
       setError(reason instanceof Error ? reason.message : "持仓规划保存失败");
-      throw reason;
+      return false;
     }
-  }, [repo]);
+  }, [commitBooks, repo]);
 
-  const savePlan = useCallback(async (next: ScenarioPlan) => {
-    let previous: ScenarioPlan | undefined;
-    let existed = false;
-    setPlans((current) => {
-      const found = current.find((plan) => plan.id === next.id);
-      existed = found !== undefined;
-      previous = found;
-      return found
-        ? current.map((plan) => plan.id === next.id ? next : plan)
-        : [...current, next];
-    });
+  const savePlan = useCallback(async (next: ScenarioPlan): Promise<boolean> => {
+    const previous = plansRef.current.find((item) => item.id === next.id);
+    const existed = previous !== undefined;
+    const optimistic = existed
+      ? plansRef.current.map((item) => item.id === next.id ? next : item)
+      : [...plansRef.current, next];
+    commitPlans(optimistic);
     try {
       await repo.writePlan(next);
       setError(null);
+      return true;
     } catch (reason) {
-      setPlans((current) => {
-        const currentPlan = current.find((plan) => plan.id === next.id);
-        if (currentPlan !== next) return current;
-        if (existed) {
-          return current.map((plan) => plan === next ? previous as ScenarioPlan : plan);
-        }
-        return current.filter((plan) => plan !== next);
-      });
+      const current = plansRef.current;
+      const currentPlan = current.find((item) => item.id === next.id);
+      const rolledBack = currentPlan !== next
+        ? current
+        : existed
+          ? current.map((item) => item === next ? previous as ScenarioPlan : item)
+          : current.filter((item) => item !== next);
+      commitPlans(rolledBack);
       setError(reason instanceof Error ? reason.message : "方案保存失败");
-      throw reason;
+      return false;
     }
-  }, [repo]);
+  }, [commitPlans, repo]);
 
   const selectPlan = useCallback(async (id: string | null) => {
     const next = id || null;
@@ -157,27 +163,32 @@ export function usePortfolio() {
     const storedBooks = books.length ? books : await repo.readBooks();
     let active = storedPlans.find((item) => item.id === activePlanId) ?? storedPlans.find((item) => item.snapshotId === snapshot.id) ?? null;
     if (!active) {
-      active = { ...createPlan(snapshot), id: `plan-${snapshot.id}` };
-      await repo.writePlan(active);
-      setPlans((current) => current.some((item) => item.id === active?.id) ? current : [...current, active as ScenarioPlan]);
+      const createdPlan = { ...createPlan(snapshot), id: `plan-${snapshot.id}` };
+      await repo.writePlan(createdPlan);
+      if (!plansRef.current.some((item) => item.id === createdPlan.id)) {
+        commitPlans([...plansRef.current, createdPlan]);
+      }
+      active = createdPlan;
     }
     if (!storedBooks.some((book) => book.planId === active?.id)) {
       const created = emptyBook(snapshot.id, active.id);
       await repo.writeBook(created);
-      setBooks((current) => current.some((book) => book.planId === created.planId) ? current : [...current, created]);
+      if (!booksRef.current.some((book) => book.planId === created.planId)) {
+        commitBooks([...booksRef.current, created]);
+      }
     }
     if (activePlanId !== active.id) {
       await repo.writeActivePlanId(active.id);
       setActivePlanId(active.id);
     }
-  }, [activePlanId, books, plans, repo, snapshot]);
+  }, [activePlanId, books, commitBooks, commitPlans, plans, repo, snapshot]);
 
   const addPlan = useCallback(async () => {
     if (!snapshot) return;
     const next = createPlan(snapshot, `方案 ${plans.length + 1}`);
     const book = emptyBook(snapshot.id, next.id);
-    await savePlan(next);
-    await savePlanned(book);
+    if (!await savePlan(next)) return;
+    if (!await savePlanned(book)) return;
     await selectPlan(next.id);
   }, [plans.length, savePlan, savePlanned, selectPlan, snapshot]);
 
@@ -188,37 +199,37 @@ export function usePortfolio() {
     const next = { ...structuredClone(source), id: copyId, name: `${source.name} 副本` };
     const sourceBook = books.find((book) => book.planId === id) ?? emptyBook(snapshot.id, id);
     const book = { ...structuredClone(sourceBook), planId: copyId };
-    await savePlan(next);
-    await savePlanned(book);
+    if (!await savePlan(next)) return;
+    if (!await savePlanned(book)) return;
     await selectPlan(copyId);
   }, [books, plans, savePlan, savePlanned, selectPlan, snapshot]);
 
   const removePlan = useCallback(async (id: string) => {
     await repo.deletePlan(id);
-    const rest = plans.filter((plan) => plan.id !== id);
-    setPlans(rest);
-    setBooks((current) => current.filter((book) => book.planId !== id));
+    const rest = plansRef.current.filter((item) => item.id !== id);
+    commitPlans(rest);
+    commitBooks(booksRef.current.filter((book) => book.planId !== id));
     if (rest[0]) await selectPlan(rest[0].id);
     else await selectPlan("");
-  }, [plans, repo, selectPlan]);
+  }, [commitBooks, commitPlans, repo, selectPlan]);
 
   const restoreBaseline = useCallback(async () => {
     if (!snapshot || !activePlanId) return;
     const active = plans.find((plan) => plan.id === activePlanId);
     const nextBook = emptyBook(snapshot.id, activePlanId);
-    await savePlanned(nextBook);
-    if (active) await savePlan(applyPreset(active, "unchanged", snapshot).plan);
+    if (!await savePlanned(nextBook)) return;
+    if (active && !await savePlan(applyPreset(active, "unchanged", snapshot).plan)) return;
     setNotice("已恢复当前方案的基准调仓和价格冲击。其他方案和原始导入快照没有改动。");
   }, [activePlanId, plans, savePlan, savePlanned, snapshot]);
 
   const clearAll = useCallback(async () => {
     await repo.clearAll();
     setSnapshot(null);
-    setBooks([]);
-    setPlans([]);
+    commitBooks([]);
+    commitPlans([]);
     setActivePlanId(null);
     setNotice("三份本地存储都已清空。");
-  }, [repo]);
+  }, [commitBooks, commitPlans, repo]);
 
   return {
     repo,

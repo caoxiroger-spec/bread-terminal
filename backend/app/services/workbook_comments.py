@@ -63,7 +63,13 @@ def add_rationales(content, edits, case, revision):
         records = [CommentRecord.from_cell(cell) for row in book[name] for cell in row if cell.comment]
         comments = CommentSheet.from_comments(records)
         parts[comment_path] = tostring(comments.to_tree())
-        parts[vml_path] = comments.write_shapes(fromstring(parts[vml_path]) if vml_path in parts else None)
+        if vml_path in parts:
+            safe_xml.validate_bytes(
+                parts[vml_path], max_bytes=safe_xml.WORKBOOK_MAX_BYTES,
+            )
+            parts[vml_path] = comments.write_shapes(fromstring(parts[vml_path]))
+        else:
+            parts[vml_path] = comments.write_shapes(None)
         root = safe_xml.fromstring_workbook(parts[path])
         legacy = root.find(f"{{{S}}}legacyDrawing")
         if legacy is None:

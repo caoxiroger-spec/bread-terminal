@@ -63,3 +63,21 @@ def test_parse_feed_rejects_entity_expansion():
     )
     with pytest.raises(safe_xml.UnsafeXmlError, match="DOCTYPE or ENTITY"):
         parse_feed(raw, "google", "NVDA", datetime.now(timezone.utc), 7)
+
+def test_validate_bytes_accepts_raw_payload_and_rejects_entity():
+    raw = b"<root>ok</root>"
+    assert safe_xml.validate_bytes(raw) == raw
+    assert safe_xml.validate_bytes(raw, max_bytes=safe_xml.WORKBOOK_MAX_BYTES) == raw
+    entity = (
+        b"<?xml version='1.0'?>"
+        b"<!DOCTYPE note [<!ENTITY xxe SYSTEM 'file:///etc/passwd'>]>"
+        b"<note>&xxe;</note>"
+    )
+    with pytest.raises(safe_xml.UnsafeXmlError, match="DOCTYPE or ENTITY"):
+        safe_xml.validate_bytes(entity, max_bytes=safe_xml.WORKBOOK_MAX_BYTES)
+
+
+def test_validate_bytes_rejects_oversized_workbook_part():
+    payload = b"<root>" + (b"a" * 80) + b"</root>"
+    with pytest.raises(safe_xml.UnsafeXmlError, match="size limit"):
+        safe_xml.validate_bytes(payload, max_bytes=16)
