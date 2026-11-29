@@ -1,0 +1,1 @@
+Public price-table excerpts captured 2026-11-25 10:30–10:32 Asia/Shanghai. Sources: https://www.chinaflashmarket.com/pricecenter/nandflash ; /price/ddr ; /price/ufs ; https://www.dramexchange.com/ . Local parser regression only. Copyright remains with original sources. Not a synthetic current price feed. Source timestamps remain unchanged.

@@ -9,7 +9,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.api import alerts, ai, company, dcf, export, guidance, management, market, news, system, user, watchlist, x
 from app.config import settings
 from app.api import stock_news, workbooks
-from app.services import workbook_monitor
+from app.services import workbook_monitor, storage_sector
+from app.api import storage_sector as storage_sector_api
+from app.api import corporate_bonds as corporate_bonds_api
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
@@ -18,6 +20,11 @@ async def lifespan(_: FastAPI):
 
     create_tables()
     workbook_monitor.start()
+    storage_sector.request_refresh("backend-startup")
+    from app.services import public_assumption_sources
+    public_assumption_sources.request_refresh()
+    from app.services import corporate_bonds
+    corporate_bonds.request_refresh("backend-startup")
     try:
         yield
     finally:
@@ -67,3 +74,6 @@ app.include_router(user.router, prefix=settings.api_prefix)
 app.include_router(watchlist.router, prefix=settings.api_prefix)
 app.include_router(alerts.router, prefix=settings.api_prefix)
 app.include_router(system.router, prefix=settings.api_prefix)
+
+app.include_router(storage_sector_api.router, prefix=settings.api_prefix)
+app.include_router(corporate_bonds_api.router, prefix=settings.api_prefix)

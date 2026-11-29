@@ -1,0 +1,49 @@
+.bonds-page { padding: 20px 24px 48px; color: var(--terminal-text); }
+.bonds-page h1 { font-size: 22px; margin: 0 0 8px; }
+.bonds-page h2 { font-size: 16px; margin: 24px 0 8px; }
+.bonds-page p, .bonds-page li, .bonds-page td, .bonds-page th, .bonds-page small { font-size: 13px; }
+.bonds-lead { color: var(--terminal-muted); max-width: 920px; margin: 0 0 16px; }
+.bonds-banner, .bonds-status, .bonds-detail, .bonds-curve { background: var(--terminal-panel); border: 1px solid var(--terminal-border); border-radius: 8px; padding: 12px 14px; margin: 0 0 14px; }
+.bonds-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; margin: 0 0 14px; }
+.bonds-toolbar label { display: flex; flex-direction: column; gap: 4px; color: var(--terminal-muted); font-size: 12px; }
+.bonds-toolbar input, .bonds-toolbar select { background: var(--terminal-bg); color: var(--terminal-text); border: 1px solid var(--terminal-border); border-radius: 6px; padding: 6px 8px; min-width: 140px; }
+.bonds-toolbar button, .bonds-page button { background: #1d4ed8; color: #fff; border: 0; border-radius: 6px; padding: 8px 12px; cursor: pointer; }
+.bonds-toolbar button:disabled { opacity: 0.6; cursor: wait; }
+.bonds-summary { display: flex; flex-wrap: wrap; gap: 12px; margin: 0 0 14px; }
+.bonds-summary span { background: var(--terminal-panel); border: 1px solid var(--terminal-border); border-radius: 8px; padding: 8px 10px; min-width: 110px; }
+.bonds-summary b { display: block; font-size: 18px; }
+.bonds-table-wrap { overflow: auto; border: 1px solid var(--terminal-border); border-radius: 8px; }
+.bonds-page table { width: 100%; border-collapse: collapse; background: var(--terminal-panel); }
+.bonds-page th, .bonds-page td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--terminal-border); vertical-align: top; white-space: nowrap; }
+.bonds-page tbody tr { cursor: pointer; }
+.bonds-page tbody tr:hover, .bonds-page tbody tr.is-active { background: #182131; }
+.bonds-gap { color: #f3b562; white-space: normal; }
+.bonds-muted { color: var(--terminal-muted); }
+.bonds-detail dl { display: grid; grid-template-columns: 160px 1fr; gap: 6px 12px; margin: 0; }
+.bonds-detail dt { color: var(--terminal-muted); }
+.bonds-detail a { color: #93c5fd; }
+.bonds-limitations { color: var(--terminal-muted); padding-left: 18px; }
+
+.bonds-page td button { display:block; margin-top:8px; }
+#bond-detail { scroll-margin-top:90px; }
+@media(max-width:900px) {
+ .bonds-page { padding:0; min-width:0; }
+ .bonds-page p,.bonds-page li { line-height:1.6; overflow-wrap:anywhere; }
+ .bonds-toolbar { display:grid; grid-template-columns:minmax(0,1fr); }
+ .bonds-toolbar label { font-size:14px; }
+ .bonds-toolbar input,.bonds-toolbar select { width:100%; min-width:0; min-height:44px; font-size:16px; }
+ .bonds-page button { min-height:44px; font-size:14px; }
+ .bonds-summary { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; }
+ .bonds-summary span { min-width:0; }
+ .bonds-table-wrap { overflow:visible; border:0; }
+ .bonds-page table,.bonds-page tbody { display:block; width:100%; }
+ .bonds-page thead { display:none; }
+ .bonds-page tbody { display:grid; gap:16px; }
+ .bonds-page tbody tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; padding:14px; border:1px solid #344e69; border-radius:10px; cursor:auto; }
+ .bonds-page td { min-width:0; white-space:normal; padding:0; border:0; overflow-wrap:anywhere; }
+ .bonds-page td::before { content:attr(data-label); display:block; color:#94b8df; font-size:12px; margin-bottom:6px; }
+ .bonds-page td:first-child,.bonds-page td:nth-child(2),.bonds-page td:nth-child(4),.bonds-page td:last-child { grid-column:1 / -1; }
+ .bonds-detail dl { grid-template-columns:minmax(0,1fr); gap:6px; }
+ .bonds-detail dd { margin:0 0 12px; overflow-wrap:anywhere; }
+ .bonds-curve { padding:12px 4px; min-width:0; }
+}
