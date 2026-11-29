@@ -29,7 +29,11 @@ def is_trusted_host(host: str | None) -> bool:
     hostname = host.strip().lower().rstrip(".")
     if hostname in {"localhost", "127.0.0.1", "::1", "[::1]"}:
         return True
-    if hostname.endswith(".local"):
+    if (
+        len(hostname) > len(".local")
+        and hostname.endswith(".local")
+        and not hostname.startswith(".")
+    ):
         return True
     raw = hostname[1:-1] if hostname.startswith("[") and hostname.endswith("]") else hostname
     try:

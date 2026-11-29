@@ -45,10 +45,46 @@ def resolve_python() -> Path:
     raise RuntimeError("未找到可用的 Python 解释器（backend/.venv 或 python3）")
 
 
+def _is_executable(path: Path) -> bool:
+    return path.is_file() and os.access(path, os.X_OK)
+
+
+def _nvm_node_binaries() -> list[Path]:
+    root = Path.home() / ".nvm" / "versions" / "node"
+    found = [path for path in root.glob("*/bin/node") if path.is_file()]
+
+    def version_key(path: Path) -> tuple:
+        name = path.parent.parent.name.lstrip("v")
+        parts: list[tuple[int, int | str]] = []
+        for part in name.replace("-", ".").split("."):
+            try:
+                parts.append((0, int(part)))
+            except ValueError:
+                parts.append((1, part))
+        return tuple(parts)
+
+    return sorted(found, key=version_key, reverse=True)
+
+
 def resolve_node() -> Path:
+    explicit = os.environ.get("BREAD_NODE_EXE", "").strip()
+    if explicit:
+        path = Path(explicit)
+        if _is_executable(path):
+            return path
     found = shutil.which("node")
     if found:
         return Path(found)
+    candidates = [
+        Path("/opt/homebrew/opt/node@22/bin/node"),
+        Path("/opt/homebrew/bin/node"),
+        Path("/usr/local/bin/node"),
+        Path.home() / ".volta" / "bin" / "node",
+        *_nvm_node_binaries(),
+    ]
+    for candidate in candidates:
+        if _is_executable(candidate):
+            return candidate
     raise RuntimeError("未找到 Node.js：请将 node 加入 PATH 后重试")
 
 
@@ -60,11 +96,12 @@ def runtime_path(env: dict[str, str] | None = None) -> str:
         parent = str(exe.parent)
         if parent not in parts:
             parts.append(parent)
-    node = shutil.which("node")
-    if node:
-        parent = str(Path(node).parent)
-        if parent not in parts:
-            parts.append(parent)
+    try:
+        node_dir = str(resolve_node().parent)
+        if node_dir not in parts:
+            parts.append(node_dir)
+    except RuntimeError:
+        pass
     venv_bin = ROOT / "backend" / ".venv" / "bin"
     if venv_bin.is_dir() and str(venv_bin) not in parts:
         parts.append(str(venv_bin))
@@ -181,7 +218,7 @@ def backend_healthy() -> bool:
 def frontend_healthy() -> bool:
     markers = ("Bread-terminal", "dcf-research", "Workbooks", "工作台", "Bread")
     # Try both localhost and 127.0.0.1; Next may bind IPv6 first.
-    for url in (PAGE_URL, "http://127.0.0.1:3000/"):
+    for url in (PAGE_URL, f"http://127.0.0.1:{FRONTEND_PORT}/"):
         code, body = http_get(url)
         if code == 200 and any(marker in body for marker in markers):
             return True

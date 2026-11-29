@@ -64,6 +64,7 @@ def test_trusted_origin_allows_localhost_rfc1918_and_local(origin):
         "https://8.8.8.8",
         "https://google.com:443",
         "http://evil.local.example.com",
+        "http://.local",
     ],
 )
 def test_trusted_origin_rejects_public_third_parties(origin):
@@ -282,7 +283,7 @@ def test_supervise_resolves_repo_root_and_rotates_logs(tmp_path, monkeypatch):
     assert module.ROOT == Path(__file__).resolve().parents[2]
     source = supervise_path.read_text(encoding="utf-8")
     assert "/Users/cx/bread-terminal" not in source
-    assert "/opt/homebrew" not in source
+    assert "http://127.0.0.1:3000/" not in source
     log = tmp_path / "backend.log"
     log.write_bytes(b"x" * (module.LOG_MAX_BYTES + 1))
     module.rotate_log(log)
@@ -297,3 +298,24 @@ def test_supervise_resolves_repo_root_and_rotates_logs(tmp_path, monkeypatch):
     module.rotate_log(log)
     existing = sorted(path.name for path in tmp_path.glob("backend.log*"))
     assert existing == ["backend.log.1", "backend.log.2", "backend.log.3"]
+
+
+def test_resolve_node_works_when_path_has_no_node(tmp_path, monkeypatch):
+    supervise_path = Path(__file__).resolve().parents[2] / "mac-start" / "supervise.py"
+    spec = importlib.util.spec_from_file_location(
+        "bread_supervise_wp2_node",
+        supervise_path,
+    )
+    assert spec is not None and spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    fake = tmp_path / "node"
+    fake.write_bytes(b"#!/bin/sh\n")
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setenv("BREAD_NODE_EXE", str(fake))
+    found = module.resolve_node()
+    assert found == fake
+    assert found.is_file() and os.access(found, os.X_OK)
+    assert str(fake.parent) in module.runtime_path()

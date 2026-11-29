@@ -1,8 +1,8 @@
 node_modules
 .next
-.next-dev
-.next_3001
+.next-*
 out
 coverage
+test-results
 *.log
 .DS_Store
