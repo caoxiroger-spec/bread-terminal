@@ -21,6 +21,7 @@ from app.ai.errors import (
     LLMUpstreamError,
 )
 from app.ai.models import free_models, normalize_provider
+from app.ai.parse_json import parse_llm_json_object
 from app.ai.registry import get_llm_provider, is_supported_provider, supported_providers
 from app.config import settings
 from app.services import company_service
@@ -458,27 +459,9 @@ def _news_context(ticker: str, context: ResearchContext) -> str:
 # --------------------------------------------------------------------------
 def _parse_answer(text: str):
     """解析模型返回的 JSON;失败时保留原文,不丢弃内容。"""
-    cleaned = (text or "").strip()
-    if cleaned.startswith("```"):
-        lines = cleaned.splitlines()
-        if lines and lines[0].startswith("```"):
-            lines = lines[1:]
-        if lines and lines[-1].strip().startswith("```"):
-            lines = lines[:-1]
-        cleaned = "\n".join(lines).strip()
-    try:
-        parsed = json.loads(cleaned)
-    except Exception:  # noqa: BLE001
-        start, end = cleaned.find("{"), cleaned.rfind("}")
-        if start != -1 and end > start:
-            try:
-                parsed = json.loads(cleaned[start:end + 1])
-            except Exception:  # noqa: BLE001
-                return {"raw": text}, "模型返回的不是合法 JSON,已保留原文。"
-        else:
-            return {"raw": text}, "模型返回的不是合法 JSON,已保留原文。"
-    if not isinstance(parsed, dict):
-        return {"raw": parsed}, "模型返回的 JSON 顶层不是对象,已保留原文。"
+    parsed, err = parse_llm_json_object(text)
+    if err:
+        return {"raw": parsed if parsed is not None else text}, err
     return parsed, None
 
 

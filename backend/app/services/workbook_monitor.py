@@ -108,6 +108,12 @@ def _research_loop():
             workbook_news_monitor.scan(model["ticker"])
         except Exception:
             logging.getLogger(__name__).exception("News monitoring failed for %s", model["ticker"])
+        if os.environ.get("ASSUMPTION_SUGGESTIONS_ENABLED", "1") != "0":
+            try:
+                from app.services import assumption_suggestions
+                assumption_suggestions.scan_model(model["ticker"])
+            except Exception:
+                logging.getLogger(__name__).exception("Assumption suggestion scan failed for %s", model["ticker"])
     with ThreadPoolExecutor(max_workers=2, thread_name_prefix="news-monitor") as executor:
         while not _stop.is_set():
             try:

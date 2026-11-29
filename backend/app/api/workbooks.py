@@ -26,6 +26,16 @@ class FilingSync(BaseModel):
     enabled: bool = False
 
 
+
+class SuggestionRefresh(BaseModel):
+    ai: bool = False
+    force: bool = True
+
+
+class SuggestionDismiss(BaseModel):
+    note: str = Field("", max_length=500)
+
+
 class NewWorkbook(BaseModel):
     ticker: str
     template_ticker: str
@@ -80,6 +90,25 @@ def portfolio_export():
                     headers={"Content-Disposition": 'attachment; filename="DCF_portfolio_summary.xlsx"'})
 
 
+
+@router.post("/macro/public-refresh")
+def refresh_public_assumption_references():
+    from app.services import public_assumption_sources
+    return public_assumption_sources.request_refresh()
+
+
+@router.get("/macro/rates")
+def macro_rates_view(currency: str = "USD", refresh: bool = False):
+    from app.services import macro_rates
+    return macro_rates.get_rates(currency, refresh)
+
+
+@router.get("/macro/events")
+def macro_events_view(refresh: bool = False):
+    from app.services import macro_rates
+    return macro_rates.get_events(refresh)
+
+
 @router.get("/{ticker}/status")
 def status(ticker: str):
     document = call(workspace.get_document, ticker)
@@ -129,6 +158,43 @@ def sync_filings(ticker: str, draft: FilingSync):
 @router.put("/{ticker}/filing-sync")
 def configure_filings(ticker: str, draft: FilingSync):
     return call(filing_sync.set_configuration, workspace.canonical(ticker), draft.enabled, draft.keys)
+
+
+
+@router.get("/{ticker}/suggestions")
+def list_assumption_suggestions(ticker: str):
+    from app.services import assumption_suggestions
+    return call(assumption_suggestions.list_suggestions, ticker)
+
+
+@router.post("/{ticker}/suggestions/refresh")
+def refresh_assumption_suggestions(ticker: str, draft: SuggestionRefresh = SuggestionRefresh()):
+    from app.services import assumption_suggestions
+    return call(assumption_suggestions.refresh, ticker, draft.ai, draft.force)
+
+
+@router.post("/{ticker}/suggestions/{suggestion_id}/dismiss")
+def dismiss_assumption_suggestion(ticker: str, suggestion_id: str, draft: SuggestionDismiss = SuggestionDismiss()):
+    from app.services import assumption_suggestions
+    return call(assumption_suggestions.dismiss, ticker, suggestion_id, draft.note)
+
+
+@router.post("/{ticker}/suggestions/{suggestion_id}/restore")
+def restore_assumption_suggestion(ticker: str, suggestion_id: str):
+    from app.services import assumption_suggestions
+    return call(assumption_suggestions.restore, ticker, suggestion_id)
+
+
+@router.get("/{ticker}/forward-pe")
+def forward_pe_view(ticker: str):
+    from app.services import forward_pe as forward_pe_service
+    return call(forward_pe_service.compute, ticker)
+
+
+@router.get("/{ticker}/foundation")
+def assumption_foundation_view(ticker: str, refresh: bool = False):
+    from app.services import assumption_foundation
+    return call(assumption_foundation.get_foundation, ticker, refresh)
 
 
 @router.get("/{ticker}")

@@ -33,10 +33,34 @@ _HEADERS = {
 }
 
 
+def _quote_code(ticker: str) -> str:
+    """Map a ticker to the Tencent real-time quote symbol.
+
+    The quote API requires a market prefix: usNVDA, usBRK.B, hk00700, sh600519,
+    sz000001. Always prefixing us breaks Hong Kong and A-share quotes.
+    """
+    t = ticker.strip().upper().replace("-", ".").replace("_", ".")
+    if t.startswith("US") and len(t) > 2 and not t[2:3].isalpha():
+        t = t[2:]
+    if "." in t:
+        code, _, ex = t.partition(".")
+        if ex == "HK":
+            return f"hk{code.zfill(5)}"
+        if ex in ("SH", "SZ"):
+            return f"{ex.lower()}{code}"
+        if ex in ("OQ", "N", "NY", "PC"):
+            return f"us{t}"
+    if t.isdigit():
+        if len(t) == 5:
+            return f"hk{t}"
+        if len(t) == 6:
+            return f"sh{t}" if t.startswith("6") else f"sz{t}"
+    return f"us{t}"
+
+
 def _fetch_quote(ticker: str, timeout: float = 6.0) -> List[str]:
     """拉取腾讯行情并拆分为字段列表。失败时抛 ProviderError。"""
-    symbol = ticker.strip().upper().replace("-", ".").replace("_", ".")
-    url = f"https://qt.gtimg.cn/q=us{symbol}"
+    url = f"https://qt.gtimg.cn/q={_quote_code(ticker)}"
     try:
         r = httpx.get(url, headers=_HEADERS, timeout=timeout)
         r.raise_for_status()
@@ -65,6 +89,64 @@ def _f(v: Optional[str]) -> Optional[float]:
         return None
 
 
+_CURRENCY_CODES = {"USD", "HKD", "CNY", "CNH", "EUR", "GBP", "JPY", "AUD", "CAD", "SGD", "CHF"}
+
+
+def _currency_from_parts(parts: List[str], quote_code: str) -> str:
+    """US quotes put the ISO code at field 35; HK/A-share layouts do not."""
+    if len(parts) > 35 and parts[35].strip().upper() in _CURRENCY_CODES:
+        return parts[35].strip().upper()
+    for value in reversed(parts):
+        token = str(value).strip().upper()
+        if token in _CURRENCY_CODES:
+            return token
+    if quote_code.startswith("hk"):
+        return "HKD"
+    if quote_code.startswith(("sh", "sz")):
+        return "CNY"
+    return "USD"
+
+
+def _source_url(quote_code: str) -> str:
+    return "https://gu.qq.com/" + quote_code
+
+
+def _parse_market_time(raw: str, quote_code: str):
+    text = (raw or "").strip()
+    if not text:
+        return None
+    tz_name = "America/New_York"
+    if quote_code.startswith("hk"):
+        tz_name = "Asia/Hong_Kong"
+    elif quote_code.startswith(("sh", "sz")):
+        tz_name = "Asia/Shanghai"
+    candidates = [text.replace(" ", "T")]
+    if "/" in text:
+        candidates.append(text.replace("/", "-").replace(" ", "T"))
+    if text.isdigit() and len(text) >= 14:
+        candidates.append(f"{text[0:4]}-{text[4:6]}-{text[6:8]}T{text[8:10]}:{text[10:12]}:{text[12:14]}")
+    for candidate in candidates:
+        try:
+            market_time = datetime.fromisoformat(candidate)
+        except (ValueError, TypeError):
+            continue
+        if market_time.tzinfo is None:
+            market_time = market_time.replace(tzinfo=ZoneInfo(tz_name))
+        return market_time
+    return None
+
+
+def _week_range(parts: List[str], quote_code: str):
+    # A-share 52-week high/low sit at 47/48; US and HK use 48/49.
+    if quote_code.startswith(("sh", "sz")) and len(parts) > 48:
+        high, low = _f(parts[47]), _f(parts[48])
+        if high and low and high >= low:
+            return high, low
+    high = _f(parts[48]) if len(parts) > 48 else None
+    low = _f(parts[49]) if len(parts) > 49 else None
+    return high, low
+
+
 def _exchange_from_code(code: str) -> Optional[str]:
     code = (code or "").upper()
     if code.endswith(".OQ") or "NAS" in code:
@@ -79,9 +161,10 @@ class TencentMarketProvider(MarketDataProvider):
 
     def get_price(self, ticker: str) -> Dict[str, Any]:
         parts = _fetch_quote(ticker)
+        quote_code = _quote_code(ticker)
         return {
             "price": _f(parts[3]),
-            "currency": parts[35] or "USD",
+            "currency": _currency_from_parts(parts, quote_code),
             "source": SourceMeta(provider="tencent", source_type="price").__dict__,
         }
 
@@ -101,17 +184,12 @@ class TencentMarketProvider(MarketDataProvider):
 
     def get_market_snapshot(self, ticker: str) -> Dict[str, Any]:
         parts = _fetch_quote(ticker)
-        currency = parts[35] or "USD"
+        quote_code = _quote_code(ticker)
+        currency = _currency_from_parts(parts, quote_code)
         market_cap_yi = _f(parts[45]) if len(parts) > 45 else None
         shares = _f(parts[62]) if len(parts) > 62 else None
-        market_time = parts[30] if len(parts) > 30 else None
-        if market_time:
-            try:
-                market_time = datetime.fromisoformat(market_time.replace(" ", "T"))
-                if market_time.tzinfo is None:
-                    market_time = market_time.replace(tzinfo=ZoneInfo("America/New_York"))
-            except (ValueError, TypeError):
-                market_time = None
+        market_time = _parse_market_time(parts[30] if len(parts) > 30 else "", quote_code)
+        week_high, week_low = _week_range(parts, quote_code)
         return {
             "ticker": ticker.upper(),
             "price": _f(parts[3]),
@@ -129,15 +207,15 @@ class TencentMarketProvider(MarketDataProvider):
             "dividend_yield": None,
             "beta": None,
             "shares_outstanding": shares,
-            # 腾讯行情字段 48/49 为 52 周最高/最低价
-            "fifty_two_week_high": _f(parts[48]) if len(parts) > 48 else None,
-            "fifty_two_week_low": _f(parts[49]) if len(parts) > 49 else None,
+            # 腾讯美股/港股 52 周最高/最低在 48/49；A 股在 47/48
+            "fifty_two_week_high": week_high,
+            "fifty_two_week_low": week_low,
             "market_time": market_time,
             "source": SourceMeta(
                 provider="tencent",
                 source_type="market",
                 currency=currency,
-                url="https://gu.qq.com/us" + ticker.upper(),
+                url=_source_url(quote_code),
             ).__dict__,
             "is_mock": False,
         }
@@ -225,8 +303,9 @@ class TencentProfileProvider(CompanyProfileProvider):
 
     def get_profile(self, ticker: str) -> Dict[str, Any]:
         parts = _fetch_quote(ticker)
+        quote_code = _quote_code(ticker)
         name_en = parts[46] if len(parts) > 46 and parts[46] else (parts[1] or ticker.upper())
-        currency = parts[35] or "USD"
+        currency = _currency_from_parts(parts, quote_code)
         return {
             "ticker": ticker.upper(),
             "name": str(name_en).strip(),

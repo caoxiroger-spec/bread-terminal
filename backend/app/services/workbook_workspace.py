@@ -166,6 +166,9 @@ def validate_cases(source, cases):
                 raise ValueError(f"需要有限数值: {key}")
             if not isinstance(edit.get("reason", ""), str) or len(edit.get("reason", "")) > 10000:
                 raise ValueError(f"Invalid reason: {key}")
+            sid = edit.get("suggestion_id")
+            if sid is not None and (not isinstance(sid, str) or not sid or len(sid) > 80):
+                raise ValueError(f"Invalid suggestion_id: {key}")
 
 
 def save_document(ticker, revision, cases, message="", accept_source_changes=False, source_fingerprint=None):

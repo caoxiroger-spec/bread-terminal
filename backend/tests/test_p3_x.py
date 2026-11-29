@@ -174,3 +174,32 @@ def test_service_apply_impact():
 def test_service_unknown_ticker_empty():
     res = x_service.get_posts("ZZZZ")
     assert res["data_available"] is False
+
+
+def test_x_summary_parses_fenced_json(monkeypatch):
+    from app.services import x_service
+
+    class Provider:
+        name = "zhipu"
+        def complete_json(self, sys, usr):
+            return """```json
+{"what_changed": "Analysts discussed a product launch.", "sentiment_summary": "Mixed.", "narrative_vs_reality": "Data unavailable.", "data_unavailable_fields": []}
+```"""
+
+    monkeypatch.setattr(x_service, "get_posts", lambda ticker: {
+        "configured": True, "is_demo": False, "data_available": True,
+        "provider": "x_api", "posts": [{"source_score": 80, "sentiment": "neutral", "text": "product launch tomorrow"}],
+        "stale": False, "as_of": None,
+    })
+    monkeypatch.setattr(x_service, "get_llm_provider", lambda: Provider())
+    result = x_service.get_summary("NVDA")
+    assert result["data_available"] is True
+    assert result["ai_configured"] is True
+    assert result["summary"] == "Analysts discussed a product launch."
+
+
+def test_parse_llm_json_object_strips_fences():
+    from app.ai.parse_json import parse_llm_json_object
+    parsed, err = parse_llm_json_object("```json\n{\"what_changed\": \"ok\"}\n```")
+    assert err is None
+    assert parsed["what_changed"] == "ok"

@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
+from app.ai.parse_json import parse_llm_json_object
 from app.ai.registry import get_llm_provider
 from app.config import settings
 from app.providers.registry import get_x_provider
@@ -199,7 +200,6 @@ def get_summary(ticker: str) -> Dict[str, Any]:
     if not provider.name.startswith("mock"):
         # 尝试 LLM 摘要
         try:
-            import json
             sample = "\n".join(
                 f"- [{p.get('source_score')}] ({p.get('sentiment')}) {p.get('text')[:200]}"
                 for p in posts[:30]
@@ -211,7 +211,9 @@ def get_summary(ticker: str) -> Dict[str, Any]:
                 "Never fabricate. If narrative vs financial reality cannot be determined, say 'Data unavailable.'"
             )
             usr = f"Ticker: {ticker}\nPosts:\n{sample}"
-            parsed = json.loads(provider.complete_json(sys, usr))
+            parsed, err = parse_llm_json_object(provider.complete_json(sys, usr))
+            if err or not parsed:
+                raise ValueError(err or "LLM summary JSON was not an object")
             summary_text = parsed.get("what_changed") or parsed.get("sentiment_summary")
             narrative = parsed.get("narrative_vs_reality", "Data unavailable.")
             ai_configured = True
