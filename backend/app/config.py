@@ -28,6 +28,13 @@ class Settings(BaseSettings):
     debug: bool = True
     secret_key: str = "change-me"
     frontend_origin: str = "http://localhost:3000"
+    # Optional inner write token. Empty means not enforced, so local/LAN browsers
+    # keep working. Set the same value on the Next.js proxy when exposing writes
+    # through a later authenticated tunnel.
+    write_guard_token: str = ""
+    write_guard_header: str = "X-Bread-Write-Token"
+    write_rate_limit_ai_per_minute: int = 30
+    write_rate_limit_refresh_per_minute: int = 10
     api_prefix: str = "/api"
 
     # 数据库

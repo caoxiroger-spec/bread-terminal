@@ -111,8 +111,8 @@ function CorporateBondsPage() {
   const [tenor, setTenor] = useState("");
   const [selected, setSelected] = useState<string>("");
 
-  const load = async (refresh = false) => {
-    const response = await fetch(refresh ? "/api/bonds?refresh=true" : "/api/bonds", { cache: "no-store" });
+  const load = async () => {
+    const response = await fetch("/api/bonds", { cache: "no-store" });
     const payload = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(typeof payload.detail === "string" ? payload.detail : `请求失败 (${response.status})`);
     return payload as Snapshot;
@@ -122,7 +122,7 @@ function CorporateBondsPage() {
     let live = true;
     const tick = async () => {
       try {
-        const payload = await load(false);
+        const payload = await load();
         if (!live) return;
         setData(payload);
         setError("");
@@ -142,7 +142,7 @@ function CorporateBondsPage() {
     setBusy(true);
     try {
       await fetch("/api/bonds/refresh", { method: "POST" });
-      setData(await load(true));
+      setData(await load());
       setError("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "刷新请求失败，已保留已加载内容");

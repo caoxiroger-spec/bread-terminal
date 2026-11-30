@@ -109,8 +109,11 @@ describe("corporate bonds page", () => {
     expect(screen.queryAllByText("NVIDIA Corp. 2,85% 20/30")).toHaveLength(0);
     fireEvent.change(screen.getByLabelText("按发行人筛选"), { target: { value: "NVDA" } });
     expect(screen.getAllByText("NVIDIA Corp. 2,85% 20/30").length).toBeGreaterThan(0);
+    expect(fetchMock).toHaveBeenCalledWith("/api/bonds", { cache: "no-store" });
+    expect(fetchMock.mock.calls.every((call) => !String(call[0]).includes("refresh=true"))).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "手动刷新公开源" }));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith("/api/bonds/refresh", { method: "POST" }));
+    expect(fetchMock.mock.calls.every((call) => !String(call[0]).includes("refresh=true"))).toBe(true);
     expect(fetchMock.mock.calls.every((call) => !String(call[0]).includes("/api/workbooks/") || !String(call[1]?.method || "").includes("PUT"))).toBe(true);
   });
 

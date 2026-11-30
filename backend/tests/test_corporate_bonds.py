@@ -140,3 +140,152 @@ def test_universe_fallback_note_when_watchlist_empty(monkeypatch):
     assert universe["tickers"] == bonds.WORKBOOK_UNIVERSE
     assert "关注列表为空" in universe["note"]
     assert "NVDA" in universe["note"] and "PDD" in universe["note"]
+
+
+
+def _reset_bonds_state(tmp_path, monkeypatch):
+    monkeypatch.setattr(bonds, "CACHE_PATH", tmp_path / "corporate_bonds.json")
+    bonds._cache.clear()
+    bonds._loaded = False
+    bonds._warming = False
+    bonds._stop.clear()
+    bonds._refresh_state.update({"status": "idle", "started_at": None, "finished_at": None, "error": None})
+
+
+def test_current_snapshot_is_strictly_read_only_even_when_stale_or_refresh_requested(tmp_path, monkeypatch):
+    _reset_bonds_state(tmp_path, monkeypatch)
+    stale = {
+        "universe": {"source": "test", "tickers": ["NVDA"]},
+        "issuers": [{"ticker": "NVDA", "bonds": [{"isin": "US67066GAF19"}]}],
+        "last_checked_at": "2020-01-01T00:00:00+00:00",
+        "stale": True,
+    }
+    bonds.CACHE_PATH.write_text(json.dumps({"snapshot": stale}), encoding="utf-8")
+    before = bonds.CACHE_PATH.read_bytes()
+    started = []
+
+    def forbidden(reason="manual"):
+        started.append(reason)
+        raise AssertionError(f"GET/current_snapshot must not start a refresh: {reason}")
+
+    persisted = []
+    original_persist = bonds.persist_cache
+
+    def track_persist():
+        persisted.append("persist")
+        return original_persist()
+
+    monkeypatch.setattr(bonds, "request_refresh", forbidden)
+    monkeypatch.setattr(bonds, "persist_cache", track_persist)
+
+    result = bonds.current_snapshot(refresh=True)
+    again = bonds.current_snapshot(refresh=False)
+    assert started == []
+    assert persisted == []
+    assert bonds.CACHE_PATH.read_bytes() == before
+    assert result["issuers"][0]["ticker"] == "NVDA"
+    assert again["issuers"][0]["ticker"] == "NVDA"
+
+
+def test_get_bonds_api_does_not_start_refresh_or_rewrite_cache(tmp_path, monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from app.database.init import create_tables
+    from app.main import app
+
+    _reset_bonds_state(tmp_path, monkeypatch)
+    payload = {
+        "snapshot": {
+            "universe": {"source": "test", "tickers": ["NVDA"]},
+            "issuers": [{"ticker": "NVDA", "bonds": [{"isin": "US67066GAF19"}]}],
+            "last_checked_at": "2020-01-01T00:00:00+00:00",
+            "stale": True,
+        }
+    }
+    bonds.CACHE_PATH.write_text(json.dumps(payload), encoding="utf-8")
+    before = bonds.CACHE_PATH.read_bytes()
+    started = []
+    monkeypatch.setattr(bonds, "request_refresh", lambda reason="manual": started.append(reason) or {"status": "started", "reason": reason})
+    create_tables()
+    with TestClient(app) as client:
+        plain = client.get("/api/bonds")
+        flagged = client.get("/api/bonds?refresh=true")
+    assert plain.status_code == 200
+    assert flagged.status_code == 200
+    assert started == []
+    assert bonds.CACHE_PATH.read_bytes() == before
+    assert plain.json()["issuers"][0]["ticker"] == "NVDA"
+    assert flagged.json()["issuers"][0]["ticker"] == "NVDA"
+
+
+def test_build_snapshot_replaces_cache_file_only_after_complete_refresh(tmp_path, monkeypatch):
+    _reset_bonds_state(tmp_path, monkeypatch)
+    previous = {
+        "snapshot": {
+            "universe": {"source": "previous", "tickers": ["OLD"]},
+            "issuers": [{"ticker": "OLD", "bonds": []}],
+            "partial": False,
+            "last_checked_at": "2020-01-01T00:00:00+00:00",
+        },
+        "issuer:OLD": {"ticker": "OLD", "bonds": []},
+    }
+    bonds.CACHE_PATH.write_text(json.dumps(previous), encoding="utf-8")
+    before = bonds.CACHE_PATH.read_bytes()
+    persist_calls = []
+    original_persist = bonds.persist_cache
+
+    def track_persist():
+        persist_calls.append(bonds.CACHE_PATH.read_bytes())
+        return original_persist()
+
+    monkeypatch.setattr(bonds, "persist_cache", track_persist)
+    monkeypatch.setattr(
+        bonds,
+        "resolve_universe",
+        lambda: {"source": "test", "note": "", "tickers": ["NVDA", "AAPL"], "names": {"NVDA": "NVIDIA", "AAPL": "Apple"}},
+    )
+    mid_file_states = []
+
+    def fake_snapshot(ticker, refresh=False, persist=True):
+        mid_file_states.append(bonds.CACHE_PATH.read_bytes())
+        payload = {
+            "ticker": ticker,
+            "bonds": [{"isin": f"TEST{ticker}", "model_write": False}],
+            "last_checked_at": bonds.now(),
+            "stale": False,
+            "model_write": False,
+        }
+        return bonds.cache_put(f"issuer:{ticker}", payload, persist=persist)
+
+    monkeypatch.setattr(bonds, "snapshot_issuer", fake_snapshot)
+    result = bonds.build_snapshot(refresh=True)
+    after = bonds.CACHE_PATH.read_bytes()
+    assert mid_file_states == [before, before]
+    assert persist_calls == [before]
+    assert after != before
+    assert result["partial"] is False
+    assert [issuer["ticker"] for issuer in result["issuers"]] == ["NVDA", "AAPL"]
+    stored = json.loads(after.decode("utf-8"))
+    assert stored["snapshot"]["partial"] is False
+    assert "issuer:NVDA" in stored and "issuer:AAPL" in stored
+
+
+def test_stopped_refresh_does_not_replace_complete_cache_file(tmp_path, monkeypatch):
+    _reset_bonds_state(tmp_path, monkeypatch)
+    previous = {"snapshot": {"partial": False, "issuers": [{"ticker": "OLD"}], "last_checked_at": "2020-01-01T00:00:00+00:00"}}
+    bonds.CACHE_PATH.write_text(json.dumps(previous), encoding="utf-8")
+    before = bonds.CACHE_PATH.read_bytes()
+    monkeypatch.setattr(bonds, "resolve_universe", lambda: {"source": "test", "note": "", "tickers": ["NVDA"], "names": {}})
+    monkeypatch.setattr(
+        bonds,
+        "snapshot_issuer",
+        lambda ticker, refresh=False, persist=True: bonds.cache_put(
+            f"issuer:{ticker}",
+            {"ticker": ticker, "bonds": [], "last_checked_at": bonds.now(), "stale": False, "model_write": False},
+            persist=persist,
+        ),
+    )
+    bonds._stop.set()
+    result = bonds.build_snapshot(refresh=True)
+    assert result["partial"] is True
+    assert bonds.CACHE_PATH.read_bytes() == before

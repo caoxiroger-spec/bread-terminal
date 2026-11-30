@@ -28,7 +28,12 @@ from app.api import (
 from app.api import corporate_bonds as corporate_bonds_api
 from app.api import storage_sector as storage_sector_api
 from app.config import settings
-from app.security import TRUSTED_ORIGIN_REGEX, is_trusted_origin
+from app.security import (
+    TRUSTED_ORIGIN_REGEX,
+    check_rate_limit,
+    check_write_token,
+    is_trusted_origin,
+)
 from app.services import storage_sector, workbook_monitor
 
 
@@ -85,6 +90,12 @@ async def reject_public_write_origins(request: Request, call_next):
                 {"detail": "仅允许本机或局域网工作台访问"},
                 status_code=403,
             )
+        token_error = check_write_token(request)
+        if token_error is not None:
+            return token_error
+        limit_error = check_rate_limit(request)
+        if limit_error is not None:
+            return limit_error
     return await call_next(request)
 
 

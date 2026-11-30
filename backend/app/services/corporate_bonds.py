@@ -263,10 +263,17 @@ def load_cache():
 def persist_cache():
     CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
     temporary = CACHE_PATH.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
-    with _lock:
-        payload = json.dumps(_cache, ensure_ascii=False, allow_nan=False)
-    temporary.write_text(payload)
-    temporary.replace(CACHE_PATH)
+    try:
+        with _lock:
+            payload = json.dumps(_cache, ensure_ascii=False, allow_nan=False)
+        temporary.write_text(payload)
+        temporary.replace(CACHE_PATH)
+    except Exception:
+        try:
+            temporary.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def cache_get(key):
@@ -276,11 +283,12 @@ def cache_get(key):
     return dict(value) if isinstance(value, dict) else None
 
 
-def cache_put(key, payload):
+def cache_put(key, payload, persist=True):
     load_cache()
     with _lock:
         _cache[key] = payload
-    persist_cache()
+    if persist:
+        persist_cache()
     return dict(payload)
 
 
@@ -518,7 +526,7 @@ def issuer_gap_message(ticker, profile, hits, search_errors):
     )
 
 
-def snapshot_issuer(ticker, refresh=False):
+def snapshot_issuer(ticker, refresh=False, persist=True):
     ticker = canonical_ticker(ticker)
     profile = ISSUER_PROFILES.get(ticker) or default_profile(ticker)
     key = f"issuer:{ticker}"
@@ -597,7 +605,7 @@ def snapshot_issuer(ticker, refresh=False):
     if not bonds and previous and previous.get("bonds"):
         retained = payload.get("error")
         payload = {**previous, "last_checked_at": checked, "stale": True, "error": "本次刷新失败，已保留上次成功结果" + (f"：{retained}" if retained else "")}
-    return cache_put(key, payload)
+    return cache_put(key, payload, persist=persist)
 
 
 def default_profile(ticker):
@@ -712,7 +720,7 @@ LIMITATIONS = [
 ]
 
 
-def store_snapshot(universe, issuers, partial=False):
+def store_snapshot(universe, issuers, partial=False, persist=True):
     checked = now()
     return cache_put("snapshot", {
         "universe": universe,
@@ -726,16 +734,16 @@ def store_snapshot(universe, issuers, partial=False):
         "last_checked_at": checked,
         "partial": partial,
         "model_write": False,
-    })
+    }, persist=persist)
 
 
 def build_snapshot(refresh=False):
     universe = resolve_universe()
     issuers = []
-    store_snapshot(universe, issuers, partial=True)
+    store_snapshot(universe, issuers, partial=True, persist=False)
     for ticker in universe["tickers"]:
         try:
-            issuers.append(snapshot_issuer(ticker, refresh=refresh))
+            issuers.append(snapshot_issuer(ticker, refresh=refresh, persist=False))
         except Exception as exc:
             previous = cache_get(f"issuer:{canonical_ticker(ticker)}")
             if previous:
@@ -750,17 +758,22 @@ def build_snapshot(refresh=False):
                     "last_checked_at": now(),
                     "model_write": False,
                 })
-        store_snapshot(universe, issuers, partial=True)
-    return store_snapshot(universe, issuers, partial=False)
+        store_snapshot(universe, issuers, partial=True, persist=False)
+    # Only replace the on-disk cache after every issuer has been assembled.
+    # A stopped or incomplete refresh keeps the previous complete file.
+    if _stop.is_set():
+        return store_snapshot(universe, issuers, partial=True, persist=False)
+    return store_snapshot(universe, issuers, partial=False, persist=True)
 
 
 def current_snapshot(refresh=False, ticker=None):
+    """Return the cached snapshot without starting a refresh or writing the cache file.
+
+    The refresh argument is accepted for compatibility with GET ?refresh=true but
+    is ignored. Refreshes start only from request_refresh() (backend startup or
+    an explicit POST /api/bonds/refresh).
+    """
     load_cache()
-    snapshot = cache_get("snapshot")
-    if refresh:
-        request_refresh("manual")
-    elif not cache_fresh(snapshot, refresh=False):
-        request_refresh("page-enter" if snapshot else "cold-start")
     snapshot = cache_get("snapshot") or {
         "universe": resolve_universe(),
         "issuers": [],

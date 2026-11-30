@@ -1,4 +1,4 @@
-"""Corporate bond market page API. Read-only; never writes workbooks."""
+"""Corporate bond market page API. GET is strictly read-only; never writes workbooks."""
 from __future__ import annotations
 
 from fastapi import APIRouter, Query, Request
@@ -11,6 +11,7 @@ router = APIRouter(prefix="/bonds", tags=["corporate-bonds"])
 
 @router.get("")
 def get_bonds(ticker: str | None = Query(default=None), refresh: bool = Query(default=False)):
+    # `refresh` is ignored so opening the page or GETting this path cannot start a write.
     return corporate_bonds.current_snapshot(refresh=refresh, ticker=ticker)
 
 

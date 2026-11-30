@@ -29,6 +29,13 @@ async function proxy(
   headers.delete("host");
   headers.delete("connection");
   headers.delete("content-length");
+  if (!METHODS_WITHOUT_BODY.has(request.method)) {
+    const writeToken = (process.env.WRITE_GUARD_TOKEN || process.env.BREAD_WRITE_GUARD_TOKEN || "").trim();
+    const writeHeader = (process.env.WRITE_GUARD_HEADER || process.env.BREAD_WRITE_GUARD_HEADER || "X-Bread-Write-Token").trim();
+    if (writeToken && writeHeader) {
+      headers.set(writeHeader, writeToken);
+    }
+  }
 
   let body: ArrayBuffer | undefined;
   if (!METHODS_WITHOUT_BODY.has(request.method)) {
